@@ -107,6 +107,49 @@ class TestBoxctlUnit(unittest.TestCase):
                 out2 = plistlib.load(f)
             self.assertEqual(out2["NVRAM"]["Add"][boxctl.NV_APPLE]["csr-active-config"], bytes.fromhex("00000000"))
             self.assertEqual(out2["Misc"]["Security"]["ScanPolicy"], boxctl.SCAN["recovery"])
+            self.assertEqual(out2["NVRAM"]["Add"][boxctl.NV_APPLE]["boot-args"], "keepsyms=1")
+            self.assertNotIn("CryptexFixup.kext", [k["BundlePath"] for k in out2["Kernel"]["Add"]])
+
+    def test_opencore_boot_args_and_cryptexfixup(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "src.plist")
+            dst = os.path.join(d, "dst.plist")
+            sec = os.path.join(d, "sec")
+            os.mkdir(sec)
+            for k, v in {
+                "smbios-model": "Macmini6,1",
+                "smbios-serial": "C02TEST00001",
+                "smbios-mlb": "C0200000000000001",
+                "smbios-uuid": "11111111-2222-3333-4444-555555555555",
+                "smbios-rom-mac": "52:54:00:11:22:33",
+            }.items():
+                with open(os.path.join(sec, k), "w") as f:
+                    f.write(v + "\n")
+            base = {
+                "PlatformInfo": {"Generic": {}},
+                "Kernel": {"Add": [{"BundlePath": "Lilu.kext", "Enabled": True},
+                                   {"BundlePath": "VirtualSMC.kext", "Enabled": True}]},
+                "NVRAM": {"Add": {boxctl.NV_APPLE: {}}, "Delete": {}},
+                "Misc": {"Boot": {}, "Security": {}},
+            }
+            with open(src, "wb") as f:
+                plistlib.dump(base, f)
+
+            argv = ["boxctl", "opencore", src, dst, "run", sec, "off", "keepsyms=1 -no_compat_check", "1"]
+            boxctl.main(argv)
+            boxctl.main(argv[:2] + [dst, dst] + argv[4:])
+            with open(dst, "rb") as f:
+                out = plistlib.load(f)
+            kexts = [k["BundlePath"] for k in out["Kernel"]["Add"]]
+            self.assertEqual(kexts, ["Lilu.kext", "CryptexFixup.kext", "VirtualSMC.kext"])
+            self.assertEqual(out["Kernel"]["Add"][1]["MinKernel"], "22.0.0")
+            self.assertEqual(out["NVRAM"]["Add"][boxctl.NV_APPLE]["boot-args"], "keepsyms=1 -no_compat_check")
+
+            base["Kernel"]["Add"] = [{"BundlePath": "VirtualSMC.kext", "Enabled": True}]
+            with open(src, "wb") as f:
+                plistlib.dump(base, f)
+            with self.assertRaises(SystemExit):
+                boxctl.opencore(src, dst, "run", sec, "off", cryptexfixup=True)
 
 
 class _MockQMP:

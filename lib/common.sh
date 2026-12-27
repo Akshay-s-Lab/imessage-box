@@ -61,6 +61,9 @@ GUEST_USER="${GUEST_USER:-imsg}"
 GUEST_FULLNAME="${GUEST_FULLNAME:-iMessage}"
 GUEST_TZ="${GUEST_TZ:-}"             # default: the host's time zone
 SMBIOS_MODEL="${SMBIOS_MODEL:-iMacPro1,1}"
+BOOT_ARGS="${BOOT_ARGS:-keepsyms=1}"   # OpenCore boot-args; add -no_compat_check for a model Ventura does not support
+CPU_MODEL="${CPU_MODEL:-}"             # QEMU CPU model; default Skylake-Client, or SandyBridge on hosts without AVX2
+CRYPTEXFIXUP="${CRYPTEXFIXUP:-auto}"   # auto loads CryptexFixup on hosts without AVX2; 1 or 0 forces it on or off
 SIP="${SIP:-off}"                    # off lets firstboot grant BlueBubbles its privacy permissions without clicks
 PRIVATE_API="${PRIVATE_API:-1}"      # 1 enables BlueBubbles Private API (tapbacks, typing, edits, unsends; requires SIP=off)
 SNAPSHOT="${SNAPSHOT:-1}"            # keep a clean post-install base image; `./vm.sh reset` returns to it
@@ -75,6 +78,8 @@ OPENCORE_VERSION="${OPENCORE_VERSION:-1.0.8}"
 OPENCORE_SHA256="${OPENCORE_SHA256:-2011e8b7216ecb2645d97ea710df965947edd406846e92050b9bc4190be6d27b}"
 BB_VERSION="${BB_VERSION:-1.9.12}"
 BB_SHA256="${BB_SHA256:-7078ea4302b4df6ab4b236bdaea84440aabf95b2a07b281919fd0ef8822e958c}"
+CRYPTEXFIXUP_VERSION="${CRYPTEXFIXUP_VERSION:-1.0.5}"
+CRYPTEXFIXUP_SHA256="${CRYPTEXFIXUP_SHA256:-25041d94a0fe9a0261caf0ba89b36dfcb21682bf3c697a34bcaddc839576ab30}"
 
 VMD="$STATE_DIR/vm"
 DBD="$STATE_DIR/db"
@@ -96,6 +101,8 @@ OSXKVM="$CACHE_DIR/OSX-KVM-${OSXKVM_COMMIT:0:12}"
 MACOS_DIR="$CACHE_DIR/macos-$MACOS"
 INSTALLER_IMG="$MACOS_DIR/BaseSystem.img"
 BB_ZIP="$CACHE_DIR/BlueBubbles-$BB_VERSION-mac.zip"
+CRYPTEXFIXUP_ZIP="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION-RELEASE.zip"
+CRYPTEXFIXUP_KEXT="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION/CryptexFixup.kext"
 
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -110,6 +117,23 @@ die()  { printf '%s %sERROR:%s %s\n' "$(date '+%H:%M:%S')" "$C_R" "$C_0" "$*" >&
 run() { if [[ "$DRY_RUN" == 1 ]]; then printf '  [dry-run] %s\n' "$*" >&2; else "$@"; fi; }
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+host_has_avx2() { grep -m1 '^flags' "${CPUINFO_FILE:-${IMESSAGE_BOX_SYSROOT:-}/proc/cpuinfo}" 2>/dev/null | grep -qw avx2; }
+
+use_cryptexfixup() {
+  case "$CRYPTEXFIXUP" in
+    1) return 0 ;;
+    0) return 1 ;;
+    *) ! host_has_avx2 ;;
+  esac
+}
+
+qemu_cpu_model() {
+  if [[ -n "$CPU_MODEL" ]]; then echo "$CPU_MODEL"
+  elif host_has_avx2; then echo Skylake-Client
+  else echo SandyBridge
+  fi
+}
 
 boxctl() { python3 "$LIB/boxctl.py" "$@"; }
 

@@ -143,6 +143,23 @@ class TestSetup(unittest.TestCase):
             self.assertFalse(os.path.exists(state))
 
         with tempfile.TemporaryDirectory() as d:
+            env, *_ = make_env(d, cpuinfo="vendor_id\t: GenuineIntel\nflags\t\t: vmx avx sse4_2\n")
+            r = self.run_cmd([INSTALL_SH, "--check", "--no-service"], env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("loading CryptexFixup", r.stderr)
+            self.assertIn("SandyBridge", r.stderr)
+
+            r = self.run_cmd([INSTALL_SH, "--check", "--no-service"], {**env, "CRYPTEXFIXUP": "0"})
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("lacks AVX2", r.stderr)
+
+        with tempfile.TemporaryDirectory() as d:
+            env, *_ = make_env(d, cpuinfo="vendor_id\t: GenuineIntel\nflags\t\t: vmx sse4_2\n")
+            r = self.run_cmd([INSTALL_SH, "--check", "--no-service"], env)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("still needs AVX and SSE4.2", r.stderr)
+
+        with tempfile.TemporaryDirectory() as d:
             # Missing flags line must produce a clear virtualization error, not silent exit
             env, *_ = make_env(d, cpuinfo="vendor_id\t: GenuineIntel\nmodel name\t: Bare CPU\n")
             r = self.run_cmd([INSTALL_SH, "--check", "--no-service"], env)

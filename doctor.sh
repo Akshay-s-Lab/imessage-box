@@ -351,8 +351,8 @@ check_host_runtime() {
         else
           fail_c host "CPU lacks Intel VT-x or AMD-V" "enable virtualization in BIOS/UEFI"
         fi
-      elif ! grep -qw avx2 <<< "$flags"; then
-        fail_c host "CPU lacks AVX2 (required by macOS Ventura)" "use an x86_64 CPU with AVX2 (Haswell/Ryzen+)"
+      elif ! grep -qw avx2 <<< "$flags" && { ! use_cryptexfixup || ! grep -qw avx <<< "$flags" || ! grep -qw sse4_2 <<< "$flags"; }; then
+        fail_c host "CPU lacks AVX2 (required by macOS Ventura without CryptexFixup)" "use an x86_64 CPU with AVX2 (Haswell/Ryzen+), or one with AVX and SSE4.2 and CRYPTEXFIXUP=auto"
       else
         grep -qw vmx <<< "$flags" || kvm_mod="kvm_amd"
         if [[ ! -e "$KVM_DEV" ]]; then
@@ -360,7 +360,11 @@ check_host_runtime() {
         elif [[ ! ( -r "$KVM_DEV" && -w "$KVM_DEV" ) ]]; then
           fail_c host "no read/write access to $KVM_DEV" "run 'sudo usermod -aG kvm $(id -un)' (re-login) or 'sudo setfacl -m u:$(id -un):rw $KVM_DEV'"
         else
-          pass host "Linux x86_64, KVM accessible, VT-x/AMD-V and AVX2 present"
+          if grep -qw avx2 <<< "$flags"; then
+            pass host "Linux x86_64, KVM accessible, VT-x/AMD-V and AVX2 present"
+          else
+            pass host "Linux x86_64, KVM accessible, VT-x/AMD-V present; no AVX2, so CryptexFixup is loaded"
+          fi
         fi
       fi
     else

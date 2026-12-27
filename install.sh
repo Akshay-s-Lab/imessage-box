@@ -249,7 +249,13 @@ preflight() {
     if [[ -n "$virt" ]]; then
       die "Ventura needs AVX2. If the host supports it, switch the VM CPU type to 'host' and cold-start the VM. On Proxmox VE see './proxmox.sh plan <vmid>'."
     fi
-    die "the CPU lacks AVX2, which macOS Ventura needs"
+    if ! use_cryptexfixup; then
+      die "the CPU lacks AVX2, which macOS Ventura needs unless CryptexFixup is loaded (CRYPTEXFIXUP=0 is set)"
+    fi
+    if ! grep -qw avx <<<"$flags" || ! grep -qw sse4_2 <<<"$flags"; then
+      die "the CPU lacks AVX2, and CryptexFixup still needs AVX and SSE4.2 (Intel Sandy Bridge 2011+)"
+    fi
+    warn "the CPU lacks AVX2; loading CryptexFixup $CRYPTEXFIXUP_VERSION and the $(qemu_cpu_model) CPU model so Ventura can run"
   fi
   if [[ "$virt" == kvm || "$virt" == qemu ]]; then
     virt_hint="host is a $virt VM; verify nested KVM on the hypervisor and VM 'cpu: host', e.g. './proxmox.sh check' on Proxmox"
@@ -537,6 +543,20 @@ EOF
     fi
   ) &
   pids+=($!)
+  if use_cryptexfixup; then
+    (
+      fetch "https://github.com/acidanthera/CryptexFixup/releases/download/$CRYPTEXFIXUP_VERSION/CryptexFixup-$CRYPTEXFIXUP_VERSION-RELEASE.zip" \
+        "$CRYPTEXFIXUP_ZIP" "$CRYPTEXFIXUP_SHA256"
+      if [[ ! -f "$CRYPTEXFIXUP_KEXT/Contents/MacOS/CryptexFixup" && "$DRY_RUN" != 1 ]]; then
+        python3 - "$CRYPTEXFIXUP_ZIP" "$(dirname "$CRYPTEXFIXUP_KEXT")" <<'EOF'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    z.extractall(sys.argv[2], [n for n in z.namelist() if n.startswith("CryptexFixup.kext/")])
+EOF
+      fi
+    ) &
+    pids+=($!)
+  fi
   (
     fetch "https://github.com/BlueBubblesApp/bluebubbles-server/releases/download/v$BB_VERSION/BlueBubbles-$BB_VERSION-mac.zip" \
       "$BB_ZIP" "$BB_SHA256"
@@ -607,16 +627,23 @@ build_vm() {
   qemu-img convert -O raw "$OSXKVM/OpenCore/OpenCore.qcow2" "$raw"
   export MTOOLS_SKIP_CHECK=1
   mdir -i "$raw@@1M" ::/EFI/OC/Kexts/MCEReporterDisabler.kext >/dev/null 2>&1 || warn "OpenCore image layout changed (no MCEReporterDisabler.kext)"
+  local cryptexfixup=0
+  if use_cryptexfixup; then
+    cryptexfixup=1
+    mcopy -s -o -i "$raw@@1M" "$CRYPTEXFIXUP_KEXT" ::/EFI/OC/Kexts/
+    mdir -i "$raw@@1M" ::/EFI/OC/Kexts/CryptexFixup.kext/Contents/MacOS/CryptexFixup >/dev/null 2>&1 \
+      || die "CryptexFixup.kext did not land in the OpenCore image"
+  fi
   for m in install recovery run; do
     plist="$VMD/config-$m.plist"
-    boxctl opencore "$OSXKVM/OpenCore/config.plist" "$plist" "$m" "$SECRETS" "$SIP"
+    boxctl opencore "$OSXKVM/OpenCore/config.plist" "$plist" "$m" "$SECRETS" "$SIP" "$BOOT_ARGS" "$cryptexfixup"
     mcopy -o -i "$raw@@1M" "$plist" ::/EFI/OC/config.plist
     mcopy -n -i "$raw@@1M" ::/EFI/OC/config.plist - | cmp -s - "$plist" || die "OpenCore config did not land in the image"
     qemu-img convert -c -O qcow2 "$raw" "$VMD/opencore-$m.qcow2"
   done
   rm -f "$raw"
   chmod 600 "$VMD"/opencore-*.qcow2 "$VMD"/config-*.plist
-  ok "OpenCore images: install, recovery, run (SIP $SIP)"
+  ok "OpenCore images: install, recovery, run (SIP $SIP, boot-args $BOOT_ARGS, CryptexFixup $cryptexfixup)"
 }
 
 new_disk() {

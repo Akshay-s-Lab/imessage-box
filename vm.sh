@@ -56,7 +56,7 @@ qemu_args() {
   ARGS=(
     -name "$VM_NAME" -daemonize -pidfile "$PIDFILE"
     -enable-kvm -m "$vram"
-    -cpu Skylake-Client,-hle,-rtm,kvm=on,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on,+ssse3,+sse4.2,+popcnt,+avx,+aes,+xsave,+xsaveopt,check
+    -cpu "$(qemu_cpu_model),-hle,-rtm,kvm=on,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on,+ssse3,+sse4.2,+popcnt,+avx,+aes,+xsave,+xsaveopt,check"
     -machine q35,vmport=off
     -nodefaults -no-user-config
     -rtc base=utc,clock=host,driftfix=slew

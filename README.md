@@ -193,7 +193,7 @@ Full test logs and run-by-run timings live in [REPORT.md](REPORT.md).
 
 | Requirement | Minimum |
 |---|---|
-| **CPU** | x86_64 with VT-x or AMD-V, and AVX2 (Intel Haswell 2013+ or AMD Ryzen/EPYC; ARM / Raspberry Pi will not work). Tested end to end on both Intel and AMD. |
+| **CPU** | x86_64 with VT-x or AMD-V, and AVX2 (Intel Haswell 2013+ or AMD Ryzen/EPYC; ARM / Raspberry Pi will not work). Tested end to end on both Intel and AMD. Without AVX2, a CPU with AVX and SSE4.2 (Intel Sandy/Ivy Bridge) runs Ventura through [CryptexFixup](https://github.com/acidanthera/CryptexFixup), loaded automatically. |
 | **KVM** | `/dev/kvm`. Cloud VMs need nested virtualization (GCP `--enable-nested-virtualization`, Azure Dv3/Ev3+, Proxmox `cpu: host`, or bare metal). |
 | **RAM** | **3.5 GB free** for `--lean` (fits comfortably on a 6-8 GB box) or **4.5 GB free** for the 4 GB default. |
 | **Disk** | **~32 GB free** during install (plus ~2 GB download cache); settles to **~11 GB** base + thin overlay (`DISK_BUS=sata` legacy fallback uses ~45 GB peak / ~21 GB final). |

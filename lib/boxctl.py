@@ -354,7 +354,19 @@ SCAN = {
 NV_APPLE = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 
 
-def opencore(src, dst, mode, secdir, sip):
+CRYPTEXFIXUP_KEXT = {
+    "Arch": "x86_64",
+    "BundlePath": "CryptexFixup.kext",
+    "Comment": "Ventura and newer on CPUs without AVX2",
+    "Enabled": True,
+    "ExecutablePath": "Contents/MacOS/CryptexFixup",
+    "MaxKernel": "",
+    "MinKernel": "22.0.0",
+    "PlistPath": "Contents/Info.plist",
+}
+
+
+def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=False):
     import plistlib
     with open(src, "rb") as f:
         d = plistlib.load(f)
@@ -375,8 +387,15 @@ def opencore(src, dst, mode, secdir, sip):
         if k.get("BundlePath") == "AppleMCEReporterDisabler.kext":
             k["BundlePath"] = "MCEReporterDisabler.kext"
             k["Enabled"] = True
+    kexts = [k for k in d["Kernel"]["Add"] if k.get("BundlePath") != CRYPTEXFIXUP_KEXT["BundlePath"]]
+    if cryptexfixup:
+        lilu = next((i for i, k in enumerate(kexts) if k.get("BundlePath") == "Lilu.kext"), None)
+        if lilu is None:
+            raise SystemExit("CryptexFixup needs Lilu.kext in the OpenCore config")
+        kexts.insert(lilu + 1, dict(CRYPTEXFIXUP_KEXT))
+    d["Kernel"]["Add"] = kexts
     nv = d["NVRAM"]
-    nv["Add"][NV_APPLE]["boot-args"] = "keepsyms=1"
+    nv["Add"][NV_APPLE]["boot-args"] = boot_args
     # 0x0FEF = SIP fully off; 0 = on. In Delete so OpenCore rewrites it every boot.
     nv["Add"][NV_APPLE]["csr-active-config"] = bytes.fromhex("EF0F0000" if sip == "off" else "00000000")
     dl = nv["Delete"].setdefault(NV_APPLE, [])
@@ -530,7 +549,9 @@ def main(argv):
     elif a == "serve":
         serve(argv[2], int(argv[3]), argv[4], argv[5], argv[6] if len(argv) > 6 else None)
     elif a == "opencore":
-        opencore(argv[2], argv[3], argv[4], argv[5], argv[6])
+        opencore(argv[2], argv[3], argv[4], argv[5], argv[6],
+                 argv[7] if len(argv) > 7 else "keepsyms=1",
+                 len(argv) > 8 and argv[8] == "1")
     elif a == "smbios":
         smbios(argv[2], argv[3], argv[4])
     elif a == "kcpassword":

@@ -46,6 +46,16 @@ DISK_GB=64            # thin; ~32 GB install peak, settles to ~11 GB zstd base +
 #DB_HTTP_PORT=1235
 #DB_SYNC_INTERVAL=2min
 
+# Mac model and boot. To reuse a genuine Mac's identity, write its model, serial, MLB, UUID and ROM
+# to state/secrets/smbios-{model,serial,mlb,uuid,rom-mac} before the first install; a model Ventura does
+# not support (e.g. Macmini6,1) also needs -no_compat_check in BOOT_ARGS.
+#SMBIOS_MODEL=iMacPro1,1
+#BOOT_ARGS="keepsyms=1"
+# CPU without AVX2 (Intel Sandy/Ivy Bridge): CRYPTEXFIXUP=auto loads CryptexFixup and CPU_MODEL defaults
+# to SandyBridge; set CPU_MODEL to override the QEMU CPU model (default Skylake-Client).
+#CPU_MODEL=
+#CRYPTEXFIXUP=auto
+
 # Guest account and time zone (default: the host's time zone).
 GUEST_USER=imsg
 #GUEST_TZ=America/Chicago
