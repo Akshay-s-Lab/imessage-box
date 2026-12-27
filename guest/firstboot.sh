@@ -133,7 +133,7 @@ PWFILE="$HOME_D/Library/Application Support/imessage-box-bb.pw"
 umask 077
 printf '%s' "$BB_PASSWORD" > "$PWFILE"
 chown "$GUEST_USER:staff" "$PWFILE"; chmod 600 "$PWFILE"
-q() { sqlite3 "$DB" "$1"; }
+q() { sqlite3 -cmd ".timeout 30000" "$DB" "$1"; }
 if [ ! -f "$L/.bbconfig" ]; then
   au open -g -a "$APP"
   for _ in $(seq 1 120); do
@@ -261,7 +261,7 @@ csreq_hex() {
 tcc() { # DB SERVICE CLIENT CSREQ_HEX [TARGET_ID TARGET_CSREQ_HEX]
   local itype=NULL iid=UNUSED ireq=NULL
   if [ -n "${5:-}" ]; then itype=0; iid="$5"; ireq="X'$6'"; fi
-  sqlite3 "$1" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, policy_id, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('$2', '$3', 0, 2, 3, 1, X'$4', NULL, $itype, '$iid', $ireq, 0, CAST(strftime('%s','now') AS INTEGER));"
+  sqlite3 -cmd ".timeout 30000" "$1" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, policy_id, indirect_object_identifier_type, indirect_object_identifier, indirect_object_code_identity, flags, last_modified) VALUES ('$2', '$3', 0, 2, 3, 1, X'$4', NULL, $itype, '$iid', $ireq, 0, CAST(strftime('%s','now') AS INTEGER));"
 }
 BBID=$(defaults read "$APP/Contents/Info.plist" CFBundleIdentifier)
 BBREQ=$(csreq_hex "$APP")
