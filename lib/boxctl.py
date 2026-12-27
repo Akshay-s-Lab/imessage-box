@@ -366,7 +366,10 @@ CRYPTEXFIXUP_KEXT = {
 }
 
 
-def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=False):
+MODERN_MACOS = {"sonoma", "sequoia", "tahoe"}
+
+
+def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=False, macos="ventura"):
     import plistlib
     with open(src, "rb") as f:
         d = plistlib.load(f)
@@ -393,8 +396,14 @@ def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=F
         if lilu is None:
             raise SystemExit("CryptexFixup needs Lilu.kext in the OpenCore config")
         kexts.insert(lilu + 1, dict(CRYPTEXFIXUP_KEXT))
+    if macos in MODERN_MACOS:
+        for k in kexts:
+            if k.get("BundlePath") == "WhateverGreen.kext":
+                k["Enabled"] = False
     d["Kernel"]["Add"] = kexts
     nv = d["NVRAM"]
+    if cryptexfixup and macos in MODERN_MACOS and "-cryptbeta" not in boot_args.split():
+        boot_args = f"{boot_args} -cryptbeta"
     nv["Add"][NV_APPLE]["boot-args"] = boot_args
     # 0x0FEF = SIP fully off; 0 = on. In Delete so OpenCore rewrites it every boot.
     nv["Add"][NV_APPLE]["csr-active-config"] = bytes.fromhex("EF0F0000" if sip == "off" else "00000000")
@@ -551,7 +560,8 @@ def main(argv):
     elif a == "opencore":
         opencore(argv[2], argv[3], argv[4], argv[5], argv[6],
                  argv[7] if len(argv) > 7 else "keepsyms=1",
-                 len(argv) > 8 and argv[8] == "1")
+                 len(argv) > 8 and argv[8] == "1",
+                 argv[9] if len(argv) > 9 else "ventura")
     elif a == "smbios":
         smbios(argv[2], argv[3], argv[4])
     elif a == "kcpassword":

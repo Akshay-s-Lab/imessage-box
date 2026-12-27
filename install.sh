@@ -543,6 +543,24 @@ EOF
     fi
   ) &
   pids+=($!)
+  if modern_macos; then
+    (
+      fetch "https://github.com/acidanthera/Lilu/releases/download/$LILU_VERSION/Lilu-$LILU_VERSION-RELEASE.zip" \
+        "$CACHE_DIR/Lilu-$LILU_VERSION-RELEASE.zip" "$LILU_SHA256"
+      fetch "https://github.com/acidanthera/VirtualSMC/releases/download/$VIRTUALSMC_VERSION/VirtualSMC-$VIRTUALSMC_VERSION-RELEASE.zip" \
+        "$CACHE_DIR/VirtualSMC-$VIRTUALSMC_VERSION-RELEASE.zip" "$VIRTUALSMC_SHA256"
+      if [[ "$DRY_RUN" != 1 ]]; then
+        python3 - "$CACHE_DIR" "$LILU_VERSION" "$VIRTUALSMC_VERSION" <<'EOF'
+import os, sys, zipfile
+cache, lilu, vsmc = sys.argv[1:]
+for name, ver, prefix in (("Lilu", lilu, "Lilu.kext/"), ("VirtualSMC", vsmc, "Kexts/VirtualSMC.kext/")):
+    with zipfile.ZipFile(os.path.join(cache, f"{name}-{ver}-RELEASE.zip")) as z:
+        z.extractall(os.path.join(cache, f"{name}-{ver}"), [n for n in z.namelist() if n.startswith(prefix)])
+EOF
+      fi
+    ) &
+    pids+=($!)
+  fi
   if use_cryptexfixup; then
     (
       fetch "https://github.com/acidanthera/CryptexFixup/releases/download/$CRYPTEXFIXUP_VERSION/CryptexFixup-$CRYPTEXFIXUP_VERSION-RELEASE.zip" \
@@ -627,7 +645,15 @@ build_vm() {
   qemu-img convert -O raw "$OSXKVM/OpenCore/OpenCore.qcow2" "$raw"
   export MTOOLS_SKIP_CHECK=1
   mdir -i "$raw@@1M" ::/EFI/OC/Kexts/MCEReporterDisabler.kext >/dev/null 2>&1 || warn "OpenCore image layout changed (no MCEReporterDisabler.kext)"
-  local cryptexfixup=0
+  local cryptexfixup=0 kext
+  if modern_macos; then
+    for kext in "$LILU_KEXT" "$VIRTUALSMC_KEXT"; do
+      mdeltree -i "$raw@@1M" "::/EFI/OC/Kexts/$(basename "$kext")"
+      mcopy -s -i "$raw@@1M" "$kext" ::/EFI/OC/Kexts/
+      mdir -i "$raw@@1M" "::/EFI/OC/Kexts/$(basename "$kext")/Contents/Info.plist" >/dev/null 2>&1 \
+        || die "$(basename "$kext") did not land in the OpenCore image"
+    done
+  fi
   if use_cryptexfixup; then
     cryptexfixup=1
     mcopy -s -o -i "$raw@@1M" "$CRYPTEXFIXUP_KEXT" ::/EFI/OC/Kexts/
@@ -636,7 +662,7 @@ build_vm() {
   fi
   for m in install recovery run; do
     plist="$VMD/config-$m.plist"
-    boxctl opencore "$OSXKVM/OpenCore/config.plist" "$plist" "$m" "$SECRETS" "$SIP" "$BOOT_ARGS" "$cryptexfixup"
+    boxctl opencore "$OSXKVM/OpenCore/config.plist" "$plist" "$m" "$SECRETS" "$SIP" "$BOOT_ARGS" "$cryptexfixup" "$MACOS"
     mcopy -o -i "$raw@@1M" "$plist" ::/EFI/OC/config.plist
     mcopy -n -i "$raw@@1M" ::/EFI/OC/config.plist - | cmp -s - "$plist" || die "OpenCore config did not land in the image"
     qemu-img convert -c -O qcow2 "$raw" "$VMD/opencore-$m.qcow2"

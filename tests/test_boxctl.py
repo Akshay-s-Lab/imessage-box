@@ -144,6 +144,23 @@ class TestBoxctlUnit(unittest.TestCase):
             self.assertEqual(kexts, ["Lilu.kext", "CryptexFixup.kext", "VirtualSMC.kext"])
             self.assertEqual(out["Kernel"]["Add"][1]["MinKernel"], "22.0.0")
             self.assertEqual(out["NVRAM"]["Add"][boxctl.NV_APPLE]["boot-args"], "keepsyms=1 -no_compat_check")
+            boxctl.main(argv + ["tahoe"])
+            with open(dst, "rb") as f:
+                args = plistlib.load(f)["NVRAM"]["Add"][boxctl.NV_APPLE]["boot-args"]
+            self.assertEqual(args, "keepsyms=1 -no_compat_check -cryptbeta")
+
+            base["Kernel"]["Add"] = [{"BundlePath": "Lilu.kext", "Enabled": True},
+                                     {"BundlePath": "WhateverGreen.kext", "Enabled": True}]
+            with open(src, "wb") as f:
+                plistlib.dump(base, f)
+            boxctl.main(["boxctl", "opencore", src, dst, "run", sec, "off", "keepsyms=1", "0", "tahoe"])
+            with open(dst, "rb") as f:
+                weg = {k["BundlePath"]: k["Enabled"] for k in plistlib.load(f)["Kernel"]["Add"]}
+            self.assertEqual(weg, {"Lilu.kext": True, "WhateverGreen.kext": False})
+            boxctl.main(["boxctl", "opencore", src, dst, "run", sec, "off", "keepsyms=1", "0", "ventura"])
+            with open(dst, "rb") as f:
+                weg = {k["BundlePath"]: k["Enabled"] for k in plistlib.load(f)["Kernel"]["Add"]}
+            self.assertEqual(weg, {"Lilu.kext": True, "WhateverGreen.kext": True})
 
             base["Kernel"]["Add"] = [{"BundlePath": "VirtualSMC.kext", "Enabled": True}]
             with open(src, "wb") as f:

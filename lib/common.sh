@@ -79,6 +79,10 @@ OPENCORE_SHA256="${OPENCORE_SHA256:-2011e8b7216ecb2645d97ea710df965947edd406846e
 BB_VERSION="${BB_VERSION:-1.9.12}"
 BB_SHA256="${BB_SHA256:-7078ea4302b4df6ab4b236bdaea84440aabf95b2a07b281919fd0ef8822e958c}"
 CRYPTEXFIXUP_VERSION="${CRYPTEXFIXUP_VERSION:-1.0.5}"
+LILU_VERSION="${LILU_VERSION:-1.7.2}"
+LILU_SHA256="${LILU_SHA256:-53967d7dcfaab01023a33df2e969a89522f13d6654a6a56ac4711b62dabf3ab8}"
+VIRTUALSMC_VERSION="${VIRTUALSMC_VERSION:-1.3.8}"
+VIRTUALSMC_SHA256="${VIRTUALSMC_SHA256:-2e29a8aaf91b4eb0bcdf5913ed17e70f5cf76531122acd4132eff7813a54de8b}"
 CRYPTEXFIXUP_SHA256="${CRYPTEXFIXUP_SHA256:-25041d94a0fe9a0261caf0ba89b36dfcb21682bf3c697a34bcaddc839576ab30}"
 
 VMD="$STATE_DIR/vm"
@@ -103,6 +107,8 @@ INSTALLER_IMG="$MACOS_DIR/BaseSystem.img"
 BB_ZIP="$CACHE_DIR/BlueBubbles-$BB_VERSION-mac.zip"
 CRYPTEXFIXUP_ZIP="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION-RELEASE.zip"
 CRYPTEXFIXUP_KEXT="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION/CryptexFixup.kext"
+LILU_KEXT="$CACHE_DIR/Lilu-$LILU_VERSION/Lilu.kext"
+VIRTUALSMC_KEXT="$CACHE_DIR/VirtualSMC-$VIRTUALSMC_VERSION/Kexts/VirtualSMC.kext"
 
 DRY_RUN="${DRY_RUN:-0}"
 
@@ -127,6 +133,10 @@ use_cryptexfixup() {
     *) ! host_has_avx2 ;;
   esac
 }
+
+# OSX-KVM ships Lilu 1.6.8 and VirtualSMC 1.3.3, which stay off on Sonoma and newer, and an
+# old WhateverGreen that hangs Tahoe's Recovery and installer when forced on.
+modern_macos() { [[ "$MACOS" == sonoma || "$MACOS" == sequoia || "$MACOS" == tahoe ]]; }
 
 qemu_cpu_model() {
   if [[ -n "$CPU_MODEL" ]]; then echo "$CPU_MODEL"
