@@ -402,8 +402,9 @@ def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=F
                 k["Enabled"] = False
     d["Kernel"]["Add"] = kexts
     nv = d["NVRAM"]
-    if cryptexfixup and macos in MODERN_MACOS and "-cryptbeta" not in boot_args.split():
-        boot_args = f"{boot_args} -cryptbeta"
+    # Tahoe's updater re-checks the library CryptexFixup patches in memory and gets killed for it.
+    if cryptexfixup and macos in MODERN_MACOS and mode == "install":
+        boot_args = f"{boot_args} amfi_get_out_of_my_way=1"
     nv["Add"][NV_APPLE]["boot-args"] = boot_args
     # 0x0FEF = SIP fully off; 0 = on. In Delete so OpenCore rewrites it every boot.
     nv["Add"][NV_APPLE]["csr-active-config"] = bytes.fromhex("EF0F0000" if sip == "off" else "00000000")

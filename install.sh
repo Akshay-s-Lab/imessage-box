@@ -817,8 +817,10 @@ phase_macos() {
   log "startosinstall is running; the VM reboots a few times. $(vnc_hint)"
   # Done = Setup Assistant's colourful screen (the installer screens are black).
   # Setup Assistant animates (so no stillness check) and blanks itself when idle (so --wake).
-  local screen_rc=0
-  boxctl wait-screen "$QMP_TOOL" --min 70 --max 255 --min-sat 30 --stable 20 --changing --wake 60 --timeout $((INSTALL_TIMEOUT_MIN * 60)) \
+  # On Sonoma and newer it can also stop on a plain white pane, so brightness alone decides there.
+  local screen_rc=0 min_sat=30
+  if modern_macos; then min_sat=0; fi
+  boxctl wait-screen "$QMP_TOOL" --min 70 --max 255 --min-sat "$min_sat" --stable 20 --changing --wake 60 --timeout $((INSTALL_TIMEOUT_MIN * 60)) \
     --events "$EVENTS" --from-line "$from" --fail-event stage1-error || screen_rc=$?
   if (( screen_rc == 2 )); then
     die "macOS install failed; see $EVENTS. $(vnc_hint)"
