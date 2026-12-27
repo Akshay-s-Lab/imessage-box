@@ -685,7 +685,7 @@ write_serve() { # STAGE1_DRYRUN
   local token; token="$(cat "$SECRETS/prov-token")"
   GURL="http://10.0.2.2:$PROV_PORT/$token"
   umask 077
-  cp "$BOX_DIR"/guest/stage1.sh "$BOX_DIR"/guest/stage2.sh "$BOX_DIR"/guest/firstboot.sh "$SERVE/"
+  cp -f "$BOX_DIR"/guest/stage1.sh "$BOX_DIR"/guest/stage2.sh "$BOX_DIR"/guest/firstboot.sh "$SERVE/"
   cp "$SECRETS/guest_ssh_ed25519.pub" "$SERVE/authorized_keys"
   cp "$SECRETS/kcpassword" "$SERVE/kcpassword"
   ln -sf "$BB_ZIP" "$SERVE/bluebubbles.zip"
