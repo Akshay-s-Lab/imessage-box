@@ -398,7 +398,7 @@ def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=F
         kexts.insert(lilu + 1, dict(CRYPTEXFIXUP_KEXT))
     if macos in MODERN_MACOS:
         for k in kexts:
-            if k.get("BundlePath") == "WhateverGreen.kext":
+            if k.get("BundlePath") in ("WhateverGreen.kext", "VirtualSMC.kext"):
                 k["Enabled"] = False
     d["Kernel"]["Add"] = kexts
     nv = d["NVRAM"]
