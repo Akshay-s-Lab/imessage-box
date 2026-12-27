@@ -8,12 +8,12 @@
 #   ./recover.sh reset                                  clear persisted failure/budget state
 #   ./recover.sh privilege                              print least-privilege polkit/sudoers setup
 #
-# Safety: accounts for the 60 s guest LaunchAgent keepalive (2 misses = ~120 s); acts only on
+# Safety: accounts for the 60 s guest LaunchAgent keepalive (3 misses = ~180 s); acts only on
 # sustained outages with persisted counters, cooldown and a rolling restart budget; serializes
 # on $STATE_DIR/install.lock; never starts an intentionally stopped VM; never restarts on
 # iMessage sign-out, bad credentials, full host/guest disk, or host port/bind faults.
 #
-# Tunables (box.conf or env): RECOVER_FAIL_THRESHOLD (3), RECOVER_MIN_OUTAGE_S (150),
+# Tunables (box.conf or env): RECOVER_FAIL_THRESHOLD (3), RECOVER_MIN_OUTAGE_S (240),
 #   RECOVER_COOLDOWN_S (300), RECOVER_BUDGET_MAX (3), RECOVER_BUDGET_WINDOW_S (3600),
 #   RECOVER_BB_MAX_ATTEMPTS (1), RECOVER_WATCH_INTERVAL (60),
 #   RECOVER_HOST_MIN_FREE_MB (128), RECOVER_GUEST_MIN_FREE_MB (128).
@@ -23,7 +23,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib/common.sh"
 
 RECOVER_FAIL_THRESHOLD="${RECOVER_FAIL_THRESHOLD:-3}"
-RECOVER_MIN_OUTAGE_S="${RECOVER_MIN_OUTAGE_S:-150}"
+RECOVER_MIN_OUTAGE_S="${RECOVER_MIN_OUTAGE_S:-240}"
 RECOVER_COOLDOWN_S="${RECOVER_COOLDOWN_S:-300}"
 RECOVER_BUDGET_MAX="${RECOVER_BUDGET_MAX:-3}"
 RECOVER_BUDGET_WINDOW_S="${RECOVER_BUDGET_WINDOW_S:-3600}"
@@ -529,16 +529,8 @@ recover_bb_ssh() {
     return 0
   fi
   local rc=0
-  local script
-  script=$(cat <<'EOF'
-osascript -e 'quit app "BlueBubbles"' >/dev/null 2>&1 || true
-sleep 2
-pkill -f BlueBubbles.app 2>/dev/null || true
-sleep 2
-rm -f /tmp/imessage-box-bb-miss
-/usr/bin/open -g -a /Applications/BlueBubbles.app
-EOF
-)
+  local script="rm -f /tmp/imessage-box-bb-miss
+$GUEST_RESTART_BB"
   if have timeout; then
     timeout "$((RECOVER_SSH_TIMEOUT + 15))" "${GSSH[@]}" bash -s <<<"$script" 9>&- || rc=$?
   else

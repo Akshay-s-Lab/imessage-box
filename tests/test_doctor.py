@@ -128,7 +128,7 @@ class TestDoctor(unittest.TestCase):
             ssh_bin = Path(tmp) / "bin/ssh"
 
             # Missing/malformed agents and keepalive.sh must suggest working recovery actions, never ./install.sh.
-            write_exe(ssh_bin, 'printf "GUEST_PROBE=1\\nGUEST_DISK=102400 99328 3072\\nGUEST_AGENT=bluebubbles:malformed\\nGUEST_AGENT=keepalive:unloaded\\nGUEST_KEEPALIVE=missing\\n"\n')
+            write_exe(ssh_bin, 'printf "GUEST_PROBE=1\\nGUEST_DISK=102400 99328 3072\\nGUEST_AGENT=bluebubbles:unloaded\\nGUEST_AGENT=keepalive:malformed\\nGUEST_KEEPALIVE=missing\\n"\n')
             r = subprocess.run([DOCTOR], env=env, capture_output=True, text=True)
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
             self.assertIn("[WARN] guest-disk", r.stdout)
@@ -163,12 +163,11 @@ class TestDoctor(unittest.TestCase):
             self.assertNotIn("set --", probe_src)
             gbin, ghome = Path(tmp) / "gbin", Path(tmp) / "ghome"
             gbin.mkdir(); (ghome / "Library/LaunchAgents").mkdir(parents=True)
-            for name in ("bluebubbles", "keepalive"):
-                (ghome / f"Library/LaunchAgents/local.imessagebox.{name}.plist").write_text("<plist/>", encoding="utf-8")
+            (ghome / "Library/LaunchAgents/local.imessagebox.keepalive.plist").write_text("<plist/>", encoding="utf-8")
             write_exe(gbin / "df", 'printf "Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/disk3s5 83886080 20971520 62914560 25%% /System/Volumes/Data\\n"\n')
             write_exe(gbin / "id", 'printf "501\\n"\n')
             write_exe(gbin / "plutil", '[ "$1" = "-lint" ] && [ -f "$2" ]\n')
-            write_exe(gbin / "launchctl", '[ "$1" = "print" ] && case "$2" in gui/501/local.imessagebox.*) exit 0 ;; *) exit 113 ;; esac\n')
+            write_exe(gbin / "launchctl", '[ "$1" = "print" ] && case "$2" in gui/501/local.imessagebox.keepalive|gui/501/com.BlueBubbles.BlueBubbles-Server.agent) exit 0 ;; *) exit 113 ;; esac\n')
             shells = ["/bin/sh"]
             zsh_bin = shutil.which("zsh")
             if zsh_bin:

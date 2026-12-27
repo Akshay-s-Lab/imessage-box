@@ -18,7 +18,7 @@ APP_PARENT="$(dirname "$APP")"
 HOME_DIR="${HOME:-/Users/$(id -un)}"
 SUPPORT_DIR="$HOME_DIR/Library/Application Support"
 BB_DATA_DIR="${GUEST_BB_DATA_DIR:-$SUPPORT_DIR/bluebubbles-server}"
-BB_DB="$BB_DATA_DIR/config.db"
+BB_DB="$BB_DATA_DIR/app.db"
 UPDATE_BASE="${GUEST_UPDATE_BASE:-$SUPPORT_DIR/imessage-box-update}"
 LOCK_DIR="$UPDATE_BASE/lock"
 BACKUP_DIR="$UPDATE_BASE/backup"
@@ -410,15 +410,14 @@ run_usr_tcc_as_root() {
 
 refresh_tcc_grants() {
   local app_path="$1" bb_id="$EXPECTED_BUNDLE_ID"
-  local bb_hex="" msg_hex="" se_hex="" sys_sql="" usr_sql="" tcc_ok=1
+  local bb_hex="" msg_hex="" sys_sql="" usr_sql="" tcc_ok=1
   command -v sqlite3 >/dev/null 2>&1 || return 1
   bb_hex="$(csreq_hex "$app_path" || true)"
   [ -n "$bb_hex" ] || return 1
   msg_hex="$(csreq_hex /System/Applications/Messages.app || true)"
-  se_hex="$(csreq_hex "/System/Library/CoreServices/System Events.app" || true)"
 
   if run_as_root test -f "$SYS_TCC_DB" >/dev/null 2>&1; then
-    sys_sql="PRAGMA busy_timeout=5000; $(tcc_insert_sql kTCCServiceSystemPolicyAllFiles "$bb_id" "$bb_hex") $(tcc_insert_sql kTCCServiceAccessibility "$bb_id" "$bb_hex")"
+    sys_sql="PRAGMA busy_timeout=5000; $(tcc_insert_sql kTCCServiceSystemPolicyAllFiles "$bb_id" "$bb_hex")"
     run_as_root sqlite3 "$SYS_TCC_DB" "$sys_sql" >/dev/null || tcc_ok=0
   else
     tcc_ok=0
@@ -428,11 +427,6 @@ refresh_tcc_grants() {
     usr_sql="PRAGMA busy_timeout=5000; $(tcc_insert_sql kTCCServiceAddressBook "$bb_id" "$bb_hex")"
     if [ -n "$msg_hex" ]; then
       usr_sql="$usr_sql $(tcc_insert_sql kTCCServiceAppleEvents "$bb_id" "$bb_hex" com.apple.MobileSMS "$msg_hex")"
-    else
-      tcc_ok=0
-    fi
-    if [ -n "$se_hex" ]; then
-      usr_sql="$usr_sql $(tcc_insert_sql kTCCServiceAppleEvents "$bb_id" "$bb_hex" com.apple.systemevents "$se_hex")"
     else
       tcc_ok=0
     fi
@@ -598,13 +592,13 @@ cmd_apply() {
 
   # Include committed pages still in the WAL. Finish and rotate the backup before touching $APP.
   if [ -f "$BB_DB" ]; then
-    if ! (cd "$backup_new" && sqlite3 "$BB_DB" '.backup config.db'); then
+    if ! (cd "$backup_new" && sqlite3 "$BB_DB" '.backup app.db'); then
       BACKUP_NEW_DIR=""
       rm -rf "$backup_new"
       start_app || true
-      die "could not back up config.db"
+      die "could not back up app.db"
     fi
-    chmod 600 "$backup_new/config.db"
+    chmod 600 "$backup_new/app.db"
   fi
   if ! ditto "$APP" "$backup_new/BlueBubbles.app"; then
     BACKUP_NEW_DIR=""
@@ -680,7 +674,7 @@ cmd_apply() {
       move_bundle "$BACKUP_DIR/BlueBubbles.app" "$APP" || true
     fi
     APP_PREV=""
-    restore_db_from_file "$BACKUP_DIR/config.db" || true
+    restore_db_from_file "$BACKUP_DIR/app.db" || true
     if [ "$TCC_REFRESHED" -eq 1 ]; then
       TCC_REFRESHED=0
       refresh_tcc_grants "$APP" || true
@@ -728,21 +722,21 @@ cmd_rollback() {
   stop_app
 
   # Stage DB restore and snapshot current DB before touching the app or live DB.
-  if [ -f "$BACKUP_DIR/config.db" ] && [ -d "$BB_DATA_DIR" ]; then
+  if [ -f "$BACKUP_DIR/app.db" ] && [ -d "$BB_DATA_DIR" ]; then
     if [ -f "$BB_DB" ]; then
       if ! (cd "$UPDATE_BASE" && sqlite3 "$BB_DB" '.backup rollback-prev.db'); then
         rm -f "$rollback_db"
         start_app || true
-        die "could not back up current config.db before rollback"
+        die "could not back up current app.db before rollback"
       fi
       chmod 600 "$rollback_db"
     fi
     db_tmp="${BB_DB}.restore.$$"
     rm -f "$db_tmp"
-    if ! cp -p "$BACKUP_DIR/config.db" "$db_tmp" || ! chmod 600 "$db_tmp"; then
+    if ! cp -p "$BACKUP_DIR/app.db" "$db_tmp" || ! chmod 600 "$db_tmp"; then
       rm -f "$db_tmp" "$rollback_db"
       start_app || true
-      die "failed to stage backup config.db during rollback"
+      die "failed to stage backup app.db during rollback"
     fi
   fi
 
@@ -767,7 +761,7 @@ cmd_rollback() {
 
   if [ -n "$db_tmp" ]; then
     if ! mv -f "$db_tmp" "$BB_DB"; then
-      warn "failed to replace config.db during rollback; reverting bundle"
+      warn "failed to replace app.db during rollback; reverting bundle"
       rm -f "$db_tmp"
       move_bundle "$APP" "$BACKUP_DIR/BlueBubbles.app" || true
       if [ -d "$rollback_tmp" ]; then
@@ -775,7 +769,7 @@ cmd_rollback() {
       fi
       rm -f "$rollback_db"
       start_app || true
-      die "failed to replace config.db during rollback"
+      die "failed to replace app.db during rollback"
     fi
     rm -f "$BB_DB-wal" "$BB_DB-shm"
   fi

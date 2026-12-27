@@ -385,6 +385,9 @@ preflight() {
   if [[ ! "$PROV_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( PROV_PORT > 65535 )); then
     warn "PROV_PORT must be 1-65535 (got $PROV_PORT)"; fail=1
   fi
+  if [[ -z "$BB_URL" || -z "$BB_VERSION" || ! "$BB_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+    warn "set BB_URL, BB_VERSION and BB_SHA256 to the native BlueBubbles server build to install"; fail=1
+  fi
   if [[ ! "$DISK_GB" =~ ^[1-9][0-9]*$ ]]; then
     warn "DISK_GB must be a positive integer in GiB (got $DISK_GB)"; fail=1
   fi
@@ -476,13 +479,13 @@ fetch() { # URL OUT SHA256
     run mv -f "$out.part" "$out"
     return 0
   fi
-  log "downloading $url"
+  log "downloading $(basename "$out")"
   local curl_args=(-fL --retry 3 -o "$out.part")
   if [[ -s "$out.part" ]]; then
     http_code="$(run curl "${curl_args[@]}" -C - -w '%{http_code}' "$url")" || rc=$?
     # Some mirrors ignore Range (curl 33) or reject the offset (HTTP 416).
     if (( rc == 33 )) || [[ "$http_code" == 416 ]]; then
-      warn "resume rejected for $url; restarting full download"
+      warn "resume rejected for $(basename "$out"); restarting full download"
       run curl "${curl_args[@]}" "$url"
     elif (( rc != 0 )); then
       return "$rc"
@@ -491,7 +494,7 @@ fetch() { # URL OUT SHA256
     run curl "${curl_args[@]}" "$url"
   fi
   [[ "$DRY_RUN" == 1 ]] && return 0
-  printf '%s  %s\n' "$sha" "$out.part" | sha256sum -c --quiet - || { rm -f "$out.part"; die "checksum mismatch for $url"; }
+  printf '%s  %s\n' "$sha" "$out.part" | sha256sum -c --quiet - || { rm -f "$out.part"; die "checksum mismatch for $(basename "$out")"; }
   mv -f "$out.part" "$out"
 }
 
@@ -590,8 +593,7 @@ EOF
     pids+=($!)
   fi
   (
-    fetch "https://github.com/BlueBubblesApp/bluebubbles-server/releases/download/v$BB_VERSION/BlueBubbles-$BB_VERSION-mac.zip" \
-      "$BB_ZIP" "$BB_SHA256"
+    fetch "$BB_URL" "$BB_ZIP" "$BB_SHA256"
   ) &
   pids+=($!)
   for p in "${pids[@]}"; do wait "$p" || fail=1; done
@@ -719,7 +721,8 @@ write_serve() { # STAGE1_DRYRUN
     printf 'GUEST_PASSWORD=%q\n' "$(cat "$SECRETS/mac-user-password")"
     printf 'GUEST_TZ=%q\n' "$GUEST_TZ"
     printf 'BB_PASSWORD=%q\n' "$(cat "$SECRETS/bluebubbles-password")"
-    printf 'SERVER_URL=%q\n' "$(server_url)"
+    printf 'SERVER_URL=%q\n' "$SERVER_URL"
+    printf 'BEHIND_PROXY=%q\n' "$BEHIND_PROXY"
     printf 'REPORT_URL=%q\n' "$GURL"
     printf 'TRIM_GUEST=%q\n' "$TRIM_GUEST"
     printf 'PRIVATE_API=%q\n' "$PRIVATE_API"

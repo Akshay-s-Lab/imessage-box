@@ -567,7 +567,7 @@ EOF
 }
 
 cmd_private_api() {
-  local sub="status" i state
+  local sub="status" i state rc
   if (( $# == 1 )) && [[ "$1" == -h || "$1" == --help ]]; then
     usage
     exit 0
@@ -597,22 +597,12 @@ cmd_private_api() {
       [[ -r "$SECRETS/mac-user-password" ]] || die "missing $SECRETS/mac-user-password"
       log "disabling macOS library validation inside the guest"
       { cat "$SECRETS/mac-user-password"; echo; } | guest_ssh 'sudo -S -p "" defaults write /Library/Preferences/com.apple.security.libraryvalidation.plist DisableLibraryValidation -bool true' >/dev/null
-      log "enabling BlueBubbles Private API (process-dylib) and restarting BlueBubbles"
-      if ! guest_ssh bash -s <<'EOF'
-set -euo pipefail
-DB="$HOME/Library/Application Support/bluebubbles-server/config.db"
-osascript -e 'quit app "BlueBubbles"' >/dev/null 2>&1 || true
-sleep 3
-pkill -f BlueBubbles.app 2>/dev/null || true
-sleep 2
-sqlite3 "$DB" "update config set value='1' where name='enable_private_api'; update config set value='process-dylib' where name='private_api_mode';"
-open -g -a /Applications/BlueBubbles.app
-EOF
-      then
-        die "failed to enable Private API in the guest; run ./doctor.sh or inspect BlueBubbles over ./vm.sh ssh"
-      fi
+      log "enabling BlueBubbles Private API and restarting BlueBubbles"
+      rc=0
+      guest_bb_config enable_private_api true || rc=$?
+      (( rc == 0 || rc == 10 )) || die "failed to enable Private API in the guest; run ./doctor.sh or inspect BlueBubbles over ./vm.sh ssh"
       state="unreachable"
-      for ((i = 0; i < 15; i++)); do
+      for ((i = 0; i < 45; i++)); do
         sleep 2
         state="$(private_api_state)"
         if [[ "$state" == on_connected ]]; then break; fi
@@ -634,21 +624,11 @@ EOF
       ;;
     off)
       log "disabling BlueBubbles Private API and restarting BlueBubbles"
-      if ! guest_ssh bash -s <<'EOF'
-set -euo pipefail
-DB="$HOME/Library/Application Support/bluebubbles-server/config.db"
-osascript -e 'quit app "BlueBubbles"' >/dev/null 2>&1 || true
-sleep 3
-pkill -f BlueBubbles.app 2>/dev/null || true
-sleep 2
-sqlite3 "$DB" "update config set value='0' where name='enable_private_api';"
-open -g -a /Applications/BlueBubbles.app
-EOF
-      then
-        die "failed to disable Private API in the guest; run ./doctor.sh or inspect BlueBubbles over ./vm.sh ssh"
-      fi
+      rc=0
+      guest_bb_config enable_private_api false || rc=$?
+      (( rc == 0 || rc == 10 )) || die "failed to disable Private API in the guest; run ./doctor.sh or inspect BlueBubbles over ./vm.sh ssh"
       state="unreachable"
-      for ((i = 0; i < 15; i++)); do
+      for ((i = 0; i < 45; i++)); do
         sleep 2
         if bb_api ping 2>/dev/null | grep -q pong; then
           state="$(private_api_state)"

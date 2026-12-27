@@ -817,9 +817,7 @@ check_guest_health() {
   local agent_issues=() agents_need_restore=0
   case "$agent_bb" in
     ok) ;;
-    missing) agent_issues+=("BlueBubbles LaunchAgent missing (~/Library/LaunchAgents/local.imessagebox.bluebubbles.plist)"); agents_need_restore=1 ;;
-    malformed) agent_issues+=("BlueBubbles LaunchAgent malformed (~/Library/LaunchAgents/local.imessagebox.bluebubbles.plist)"); agents_need_restore=1 ;;
-    unloaded) agent_issues+=("BlueBubbles LaunchAgent not loaded (local.imessagebox.bluebubbles)") ;;
+    unloaded) agent_issues+=("BlueBubbles launch agent not loaded (com.BlueBubbles.BlueBubbles-Server.agent)") ;;
     *) agent_issues+=("BlueBubbles LaunchAgent status unknown"); agents_need_restore=1 ;;
   esac
   case "$agent_ka" in
@@ -900,20 +898,19 @@ else
   printf 'GUEST_DISK=err\n'
 fi
 guest_uid="$(id -u 2>/dev/null)"
-for name in bluebubbles keepalive; do
-  plist="$HOME/Library/LaunchAgents/local.imessagebox.$name.plist"
-  label="local.imessagebox.$name"
-  if [ ! -f "$plist" ]; then
-    state=missing
-  elif ! plutil -lint "$plist" >/dev/null 2>&1; then
-    state=malformed
-  elif [ -z "$guest_uid" ] || ! launchctl print "gui/$guest_uid/$label" >/dev/null 2>&1; then
-    state=unloaded
-  else
-    state=ok
-  fi
-  printf 'GUEST_AGENT=%s:%s\n' "$name" "$state"
-done
+agent_state() {
+  if [ -n "$guest_uid" ] && launchctl print "gui/$guest_uid/$1" >/dev/null 2>&1; then echo ok; else echo unloaded; fi
+}
+keepalive_plist="$HOME/Library/LaunchAgents/local.imessagebox.keepalive.plist"
+if [ ! -f "$keepalive_plist" ]; then
+  keepalive_state=missing
+elif ! plutil -lint "$keepalive_plist" >/dev/null 2>&1; then
+  keepalive_state=malformed
+else
+  keepalive_state=$(agent_state local.imessagebox.keepalive)
+fi
+printf 'GUEST_AGENT=bluebubbles:%s\n' "$(agent_state com.BlueBubbles.BlueBubbles-Server.agent)"
+printf 'GUEST_AGENT=keepalive:%s\n' "$keepalive_state"
 if [ -f /Library/imessage-box/keepalive.sh ] && [ -r /Library/imessage-box/keepalive.sh ]; then
   printf 'GUEST_KEEPALIVE=ok\n'
 else

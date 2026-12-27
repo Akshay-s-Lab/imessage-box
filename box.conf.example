@@ -16,7 +16,12 @@ VNC_MODE=ondemand     # ondemand (off in steady state; ./vm.sh vnc on|off) or al
 SSH_PORT=2222         # guest ssh, always 127.0.0.1
 PROV_PORT=8767        # install-time file server, 127.0.0.1 only
 
-# URL BlueBubbles tells its clients to use. Default: http://BIND_ADDR:BB_PORT
+# The native BlueBubbles server (2.x) build to install: a zip holding BlueBubbles.app.
+BB_URL=               # https:// or file:// URL
+BB_VERSION=           # CFBundleShortVersionString of that build
+BB_SHA256=
+#BEHIND_PROXY=1       # trust X-Forwarded-For; only when a firewall admits nothing but your reverse proxy
+# URL BlueBubbles publishes to its clients. Empty publishes none.
 #SERVER_URL=https://imessage.example.ts.net
 
 # VM size. 2 CPUs / 4096 MB is the default for steady state (install automatically uses more
@@ -62,7 +67,7 @@ DISK_GB=64            # thin; ~32 GB install peak, settles to ~11 GB zstd base +
 GUEST_USER=imsg
 #GUEST_TZ=America/Chicago
 
-# SIP off lets firstboot grant BlueBubbles Full Disk Access, Accessibility, Contacts and
+# SIP off lets firstboot grant BlueBubbles Full Disk Access, Contacts and
 # Automation by itself, and enables the BlueBubbles Private API (tapbacks, typing, replies,
 # edits, unsends). With SIP=on you click permissions in System Settings over VNC and Private API stays off.
 SIP=off

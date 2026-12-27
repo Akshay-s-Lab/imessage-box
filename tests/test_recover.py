@@ -99,19 +99,19 @@ class TestRecover(unittest.TestCase):
     def test_sustained_keepalive_grace_ssh_escalate_cooldown_budget_fd_close(self):
         self.spawn_vm()
         base = {"STUB_CURL": "down", "STUB_SSH": "down", "RECOVER_BUDGET_MAX": "2"}
-        for t in (1000, 1060, 1120):
+        for t in (1000, 1060, 1120, 1180):
             self.assertEqual(self.run_rec("check", now=t, **base)[1], [])
-        self.assertEqual(self.run_rec("check", now=1180, **base)[1], ["ssh-bb-restart"])
-        self.assertEqual(self.run_rec("check", now=1300, **base)[1], ["ssh-bb-restart"])
-        self.assertEqual(self.run_rec("check", now=1480, **base)[1], ["ssh-bb-restart", "vm:stop", "vm:start"])
+        self.assertEqual(self.run_rec("check", now=1240, **base)[1], ["ssh-bb-restart"])
+        self.assertEqual(self.run_rec("check", now=1360, **base)[1], ["ssh-bb-restart"])
+        self.assertEqual(self.run_rec("check", now=1540, **base)[1], ["ssh-bb-restart", "vm:stop", "vm:start"])
         dpid = int((self.root / "dpid").read_text().strip())
         self.addCleanup(lambda: os.kill(dpid, 15) if os.path.exists(f"/proc/{dpid}") else None)
         with open(self.state / "install.lock", "a") as lf:
             fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
             fcntl.flock(lf, fcntl.LOCK_UN)
-        for t in (1800, 1860, 1920):
+        for t in (1860, 1920, 1980, 2040):
             self.assertEqual(self.run_rec("check", now=t, **base)[0].returncode, 0)
-        r, acts = self.run_rec("check", now=1980, **base)
+        r, acts = self.run_rec("check", now=2100, **base)
         self.assertEqual((r.returncode, acts), (3, ["ssh-bb-restart", "vm:stop", "vm:start"]))
 
     def test_lock_skips_maintenance_and_hung_guest_systemd_escalation(self):

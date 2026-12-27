@@ -55,7 +55,8 @@ VNC_PORT="${VNC_PORT:-5910}"         # must be 5900-5999 (QEMU display = port - 
 VNC_MODE="${VNC_MODE:-ondemand}"     # ondemand: VNC off in steady state (toggle with ./vm.sh vnc on|off); always: always listening
 SSH_PORT="${SSH_PORT:-2222}"         # guest ssh, always bound to 127.0.0.1
 PROV_PORT="${PROV_PORT:-8767}"       # install-time file server, 127.0.0.1 only (guest sees it as 10.0.2.2)
-SERVER_URL="${SERVER_URL:-}"         # URL BlueBubbles advertises to clients; default http://BIND_ADDR:BB_PORT
+SERVER_URL="${SERVER_URL:-}"         # URL BlueBubbles publishes to clients; empty publishes none
+BEHIND_PROXY="${BEHIND_PROXY:-0}"    # 1 trusts X-Forwarded-For; only when a firewall admits nothing but your reverse proxy
 
 GUEST_USER="${GUEST_USER:-imsg}"
 GUEST_FULLNAME="${GUEST_FULLNAME:-iMessage}"
@@ -72,13 +73,16 @@ COMPRESS_BASE="${COMPRESS_BASE:-1}"  # zstd-compress the read-only base.qcow2 (~
 TRIM_GUEST="${TRIM_GUEST:-1}"        # disable Spotlight, Time Machine, animations, Siri, Photos ML, audio spin & telemetry
 INSTALL_TIMEOUT_MIN="${INSTALL_TIMEOUT_MIN:-150}"
 
+# The native BlueBubbles server (2.x) build to install: a zip holding BlueBubbles.app.
+BB_URL="${BB_URL:-}"                 # https:// or file:// URL
+BB_VERSION="${BB_VERSION:-}"
+BB_SHA256="${BB_SHA256:-}"
+
 # Pinned downloads (bump together with a test run).
 OSXKVM_REPO="${OSXKVM_REPO:-https://github.com/kholia/OSX-KVM.git}"
 OSXKVM_COMMIT="${OSXKVM_COMMIT:-4c378a4b5e0b219783683012bec680325eb40719}"
 OPENCORE_VERSION="${OPENCORE_VERSION:-1.0.8}"
 OPENCORE_SHA256="${OPENCORE_SHA256:-2011e8b7216ecb2645d97ea710df965947edd406846e92050b9bc4190be6d27b}"
-BB_VERSION="${BB_VERSION:-1.9.12}"
-BB_SHA256="${BB_SHA256:-7078ea4302b4df6ab4b236bdaea84440aabf95b2a07b281919fd0ef8822e958c}"
 CRYPTEXFIXUP_VERSION="${CRYPTEXFIXUP_VERSION:-1.0.5}"
 VMHIDE_VERSION="${VMHIDE_VERSION:-2.0.0}"
 VMHIDE_SHA256="${VMHIDE_SHA256:-31ffb861192eea52ad166fc0629b411ae48d8507c75935ab875bc61aebaa8dbb}"
@@ -107,7 +111,7 @@ PIDFILE="$VMD/qemu.pid"
 OSXKVM="$CACHE_DIR/OSX-KVM-${OSXKVM_COMMIT:0:12}"
 MACOS_DIR="$CACHE_DIR/macos-$MACOS"
 INSTALLER_IMG="$MACOS_DIR/BaseSystem.img"
-BB_ZIP="$CACHE_DIR/BlueBubbles-$BB_VERSION-mac.zip"
+BB_ZIP="$CACHE_DIR/BlueBubbles-$BB_VERSION.zip"
 CRYPTEXFIXUP_ZIP="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION-RELEASE.zip"
 CRYPTEXFIXUP_KEXT="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION/CryptexFixup.kext"
 VMHIDE_KEXT="$CACHE_DIR/VMHide-$VMHIDE_VERSION/VMHide.kext"
@@ -778,145 +782,70 @@ GSSH=(ssh -i "$SECRETS/guest_ssh_ed25519" -p "$SSH_PORT" -o IdentitiesOnly=yes
   -o ConnectTimeout=10 -o BatchMode=yes -o LogLevel=ERROR "$GUEST_USER@127.0.0.1")
 guest_ssh() { "${GSSH[@]}" "$@"; }
 
-# _bb_live_server_address: print BlueBubbles' reported server_address from /api/v1/server/info.
-# Returns 0 if server/info includes a string server_address, 2 if server/info succeeded without
-# server_address, or 1 if server/info was unreachable or invalid.
-_bb_live_server_address() {
-  local info
-  info="$(bb_api server/info 2>/dev/null || true)"
-  [[ -n "$info" ]] || return 1
-  python3 - "$info" <<'PY'
-import json, sys
-try:
-    payload = json.loads(sys.argv[1])
-except json.JSONDecodeError:
-    sys.exit(1)
-d = payload.get("data") if isinstance(payload, dict) else None
-if not isinstance(d, dict):
-    sys.exit(1)
-addr = d.get("server_address")
-if isinstance(addr, str):
-    print(addr)
-    sys.exit(0)
-sys.exit(2)
-PY
+# Guest command that restarts BlueBubbles through its own launch agent; quitting it keeps it down.
+# shellcheck disable=SC2016
+GUEST_RESTART_BB='launchctl kickstart -k "gui/$(id -u)/com.BlueBubbles.BlueBubbles-Server.agent" 2>/dev/null ||
+  { pkill -x BlueBubbles; sleep 2; /usr/bin/open -g -a /Applications/BlueBubbles.app; }'
+
+# guest_bb_config KEY VALUE [KEY VALUE...]: set keys in the guest's bluebubbles.yml.
+# Returns 0 when nothing changed, 10 when BlueBubbles was restarted with the new values.
+guest_bb_config() {
+  local args rc=0
+  args="$(python3 -c 'import shlex, sys; print(shlex.join(sys.argv[1:]))' "$@")"
+  guest_ssh "bash -s -- $args" <<'EOF' || rc=$?
+set -eu
+umask 077
+conf="$HOME/bluebubbles.yml"
+new="$conf.new"
+cp "$conf" "$new"
+changed=0
+while [ $# -ge 2 ]; do
+  if ! grep -Fxq -- "$1: $2" "$new"; then
+    awk -v key="$1:" 'index($0, key) != 1' "$conf" > "$new"
+    printf '%s: %s\n' "$1" "$2" >> "$new"
+    mv "$new" "$conf"
+    cp "$conf" "$new"
+    changed=1
+  fi
+  shift 2
+done
+rm -f "$new"
+[ "$changed" = 0 ] || exit 10
+EOF
+  if (( rc == 10 )); then guest_ssh "$GUEST_RESTART_BB" || return 1; fi
+  return "$rc"
 }
 
-# sync_guest_server_address [WAIT_S]: wait for BlueBubbles to finish booting, ensure its
-# guest config.db server_address matches $(server_url), and verify the live server responds.
-sync_guest_server_address() {
-  local wait_s="${1:-180}"
-  local url sq_url rc=0 i tries ssh_tries ssh_ready=0 bb_up=0 live_rc=0 live_url="" force_restart=0
-  url="$(server_url)"
-  [[ "$url" != *$'\n'* ]] || die "SERVER_URL cannot contain newlines"
-  vm_running || return 0
-  if [[ ! -r "$SECRETS/guest_ssh_ed25519" ]]; then
-    warn "guest SSH key missing ($SECRETS/guest_ssh_ed25519); skipping BlueBubbles server_address sync"
-    return 0
-  fi
-  if [[ ! -r "$SECRETS/bluebubbles-password" ]]; then
-    warn "BlueBubbles password missing ($SECRETS/bluebubbles-password); cannot verify BlueBubbles"
-    return 1
-  fi
-  tries=$(( (wait_s + 1) / 2 ))
-  if (( tries < 1 )); then tries=1; fi
-  # Wait for BlueBubbles to finish booting before touching config.db over SSH: macOS sshd
-  # starts before loginwindow finishes auto-login and launches the Aqua LaunchAgent.
-  if bb_api ping 2>/dev/null | grep -q pong; then
-    bb_up=1
-  else
-    log "waiting for the VM to boot and BlueBubbles to answer"
-    for ((i = 0; i < tries; i++)); do
-      sleep 2
-      vm_running || break
-      if bb_api ping 2>/dev/null | grep -q pong; then
-        bb_up=1
-        break
-      fi
-    done
-  fi
-  if (( ! bb_up )); then
-    warn "BlueBubbles is not answering on $(local_addr):$BB_PORT; could not update server_address to $url"
-    return 1
-  fi
-  live_rc=0
-  live_url="$(_bb_live_server_address)" || live_rc=$?
-  if (( live_rc == 0 )) && [[ "$live_url" != "$url" ]]; then
-    force_restart=1
-  fi
-  ssh_tries=$(( tries < 30 ? tries : 30 ))
-  for ((i = 0; i < ssh_tries; i++)); do
-    if timeout 10 "${GSSH[@]}" true >/dev/null 2>&1; then
-      ssh_ready=1
-      break
-    fi
-    vm_running || break
+wait_bb_ping() { # TIMEOUT_S
+  local i
+  for ((i = 0; i <= $1; i += 2)); do
+    if bb_api ping 2>/dev/null | grep -q pong; then return 0; fi
+    vm_running || return 1
     sleep 2
   done
-  if (( ! ssh_ready )); then
-    warn "guest SSH not reachable on 127.0.0.1:$SSH_PORT; could not update BlueBubbles server_address to $url"
+  return 1
+}
+
+# sync_guest_server_address [WAIT_S]: make BlueBubbles publish SERVER_URL, when one is set.
+sync_guest_server_address() {
+  local wait_s="${1:-180}" rc=0
+  [[ -n "$SERVER_URL" ]] || return 0
+  [[ "$SERVER_URL" != *$'\n'* ]] || die "SERVER_URL cannot contain newlines"
+  vm_running || return 0
+  if ! wait_bb_ping "$wait_s"; then
+    warn "BlueBubbles is not answering on $(local_addr):$BB_PORT; could not set its address to $SERVER_URL"
     return 1
   fi
-  sq_url="$(python3 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$url")"
-  guest_ssh "bash -s -- $sq_url $force_restart" <<'EOF' || rc=$?
-set -eu
-url="$1"
-force_restart="${2:-0}"
-DB="$HOME/Library/Application Support/bluebubbles-server/config.db"
-[ -f "$DB" ] || exit 2
-cur="$(sqlite3 -cmd ".timeout 5000" "$DB" "SELECT value FROM config WHERE name='server_address' LIMIT 1;")"
-if [ "$cur" = "$url" ] && [ "$force_restart" != 1 ]; then
-  exit 0
-fi
-osascript -e 'quit app "BlueBubbles"' >/dev/null 2>&1 || true
-sleep 2
-pkill -f BlueBubbles.app 2>/dev/null || true
-sleep 1
-if [ "$cur" != "$url" ]; then
-  esc="$(printf '%s' "$url" | sed "s/'/''/g")"
-  sqlite3 -cmd ".timeout 5000" "$DB" "UPDATE config SET value='$esc' WHERE name='server_address'; INSERT INTO config (name, value) SELECT 'server_address', '$esc' WHERE NOT EXISTS (SELECT 1 FROM config WHERE name='server_address');"
-fi
-open -g -a /Applications/BlueBubbles.app
-exit 10
-EOF
+  guest_bb_config connection_method app.bluebubbles.proxy.dynamic-dns \
+    app.bluebubbles.proxy.dynamic-dns.address "$SERVER_URL" || rc=$?
   case "$rc" in
-    0)
-      log "BlueBubbles server_address already matches $url"
-      return 0
-      ;;
+    0) log "BlueBubbles already publishes $SERVER_URL" ;;
     10)
-      local bb_ready=0
-      for ((i = 0; i < 30; i++)); do
-        if bb_api ping 2>/dev/null | grep -q pong; then
-          live_rc=0
-          live_url="$(_bb_live_server_address)" || live_rc=$?
-          if (( live_rc == 2 )) || { (( live_rc == 0 )) && [[ "$live_url" == "$url" ]]; }; then
-            bb_ready=1
-            break
-          fi
-        fi
-        vm_running || break
-        sleep 2
-      done
-      if (( ! bb_ready )); then
-        if (( live_rc == 0 )) && [[ "$live_url" != "$url" ]]; then
-          warn "BlueBubbles is still reporting server_address '${live_url:-<empty>}' instead of '$url'"
-        else
-          warn "updated BlueBubbles server_address to $url, but BlueBubbles is not answering on $(local_addr):$BB_PORT"
-        fi
-        return 1
-      fi
-      ok "updated BlueBubbles server_address to $url"
-      return 0
+      sleep 2
+      wait_bb_ping 90 || { warn "BlueBubbles did not come back after its address changed"; return 1; }
+      ok "BlueBubbles now publishes $SERVER_URL"
       ;;
-    2)
-      warn "BlueBubbles config.db not found in guest; skipping server_address update"
-      return 0
-      ;;
-    *)
-      warn "failed to update BlueBubbles server_address in guest (exit $rc)"
-      return 1
-      ;;
+    *) warn "could not set the BlueBubbles address in the guest (exit $rc)"; return 1 ;;
   esac
 }
 

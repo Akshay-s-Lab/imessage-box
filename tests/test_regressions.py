@@ -229,7 +229,7 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                 with open(pwfile, "w") as f:
                     f.write("pw")
 
-                def run_tail(ping_ok):
+                def run_tail(ping_ok, agent_pid="77"):
                     reports.clear()
                     harness = os.path.join(d, "tail.sh")
                     curl_mock = (
@@ -243,7 +243,8 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                     with open(harness, "w") as f:
                         f.write(header_block)
                         f.write(curl_mock)
-                        f.write("au() { :; }\npgrep() { return 1; }\nsleep() { :; }\n")
+                        f.write("au() { :; }\npgrep() { [ \"$1\" = -x ] && echo 77; }\nsleep() { :; }\nUID_N=501\n")
+                        f.write("launchctl() { echo \"pid = $AGENT_PID\"; }\nshutdown() { echo rebooting; }\n")
                         f.write(f'APP="/Applications/BlueBubbles.app"\nPWFILE="{pwfile}"\n')
                         f.write(tail_block)
                     return subprocess.run(
@@ -252,6 +253,7 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                             **os.environ,
                             "IMESSAGE_BOX_DIR": box_dir,
                             "FIRSTBOOT_PLIST": plist,
+                            "AGENT_PID": agent_pid,
                         },
                         capture_output=True,
                         text=True,
@@ -264,6 +266,15 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                 steps_down = [s for s, _ in reports]
                 self.assertIn("firstboot-error", steps_down)
                 self.assertNotIn("firstboot-done", steps_down)
+
+                # A server launchd does not supervise yet gets exactly one reboot before setup fails.
+                for rc, step, rebooted in ((0, "agent-reboot", True), (1, "firstboot-error", False)):
+                    res_agent = run_tail(ping_ok=True, agent_pid="42")
+                    self.assertEqual(res_agent.returncode, rc, res_agent.stdout + res_agent.stderr)
+                    self.assertIn(step, [s for s, _ in reports])
+                    self.assertEqual("rebooting" in res_agent.stdout, rebooted)
+                    self.assertFalse(os.path.exists(done_file))
+                    self.assertTrue(os.path.exists(plist))
 
                 # 3. Retry after bb comes up touches .done, removes plist/zip, and reports firstboot-done.
                 res_up = run_tail(ping_ok=True)
@@ -278,59 +289,43 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
             srv.shutdown()
             srv.server_close()
 
-    def test_firstboot_config_failure_does_not_touch_bbconfig(self):
+    def test_firstboot_writes_private_bluebubbles_config(self):
         src = read_repo_file("guest", "firstboot.sh")
         header = src.split('if [ -f "$L/.done" ]; then', 1)[0]
         start = src.index("# --- BlueBubbles config:")
-        end = src.index("# --- start BlueBubbles at every login")
+        end = src.index("# --- BlueBubbles registers its own launch agent")
         block = src[start:end]
-        for fail_mode, expected_msg in (("update", "config update failed"), ("insert", "config insert failed")):
+        base = {
+            "password": "pw'test", "socket_port": "1234", "enable_private_api": "true",
+            "onboarding_complete": "true", "auto_start_method": "login-item",
+        }
+        published = {
+            "trusted_proxies": "10.0.2.2",
+            "connection_method": "app.bluebubbles.proxy.dynamic-dns",
+            "app.bluebubbles.proxy.dynamic-dns.address": "https://example.test",
+        }
+        for env_lines, expected in (
+            ("", base),
+            ("BEHIND_PROXY=1\nSERVER_URL=https://example.test\n", {**base, **published}),
+        ):
             with tempfile.TemporaryDirectory() as d:
-                box_dir = os.path.join(d, "imessage-box")
-                os.makedirs(box_dir)
-                with open(os.path.join(box_dir, "box.env"), "w") as f:
-                    f.write("REPORT_URL=''\nPRIVATE_API=0\n")
-                home_d = os.path.join(d, "home")
-                db_dir = os.path.join(home_d, "Library/Application Support/bluebubbles-server")
-                os.makedirs(db_dir)
-                with open(os.path.join(db_dir, "config.db"), "w"):
-                    pass
-                bin_dir = os.path.join(d, "bin")
-                os.makedirs(bin_dir)
-                stub = os.path.join(bin_dir, "sqlite3")
-                with open(stub, "w") as f:
-                    f.write(
-                        "#!/usr/bin/env python3\n"
-                        "import os, sys\n"
-                        "sql = sys.argv[-1]\n"
-                        "mode = os.environ.get('FAIL_MODE', '')\n"
-                        "if \"select count(*) from config where name='proxy_service'\" in sql:\n"
-                        "    print(1); sys.exit(0)\n"
-                        "if sql.startswith('update '):\n"
-                        "    sys.exit(1 if mode == 'update' and \"name='password'\" in sql else 0)\n"
-                        "if sql.startswith('select count(*) from config'):\n"
-                        "    print(0 if mode == 'insert' else 1); sys.exit(0)\n"
-                        "if sql.startswith('insert '):\n"
-                        "    sys.exit(1 if mode == 'insert' and \"'password'\" in sql else 0)\n"
-                        "sys.exit(0)\n"
-                    )
-                os.chmod(stub, 0o755)
+                with open(os.path.join(d, "box.env"), "w") as f:
+                    f.write("REPORT_URL=''\nPRIVATE_API=1\n" + env_lines)
+                os.makedirs(os.path.join(d, "Library/Application Support"))
                 harness = os.path.join(d, "firstboot-config.sh")
                 with open(harness, "w") as f:
                     f.write(header)
-                    f.write("au() { :; }\nsleep() { :; }\npkill() { :; }\nosascript() { :; }\nchown() { :; }\n")
-                    f.write(f"GUEST_USER=guest\nHOME_D='{home_d}'\nAPP=/Applications/BlueBubbles.app\n")
-                    f.write("BB_PASSWORD='pw'\"'\"'test'\nSERVER_URL='http://example.test'\n")
+                    f.write("chown() { :; }\ndefaults() { :; }\ncsrutil() { echo disabled; }\n")
+                    f.write(f"GUEST_USER=guest\nHOME_D='{d}'\nBB_PASSWORD=\"pw'test\"\n")
                     f.write(block)
-                env = {**os.environ, "PATH": bin_dir + os.pathsep + os.environ["PATH"],
-                       "IMESSAGE_BOX_DIR": box_dir, "FIRSTBOOT_PLIST": os.path.join(d, "fb.plist"),
-                       "FAIL_MODE": fail_mode}
+                env = {**os.environ, "IMESSAGE_BOX_DIR": d, "FIRSTBOOT_PLIST": os.path.join(d, "fb.plist")}
                 res = subprocess.run(["bash", harness], env=env, capture_output=True, text=True)
-                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
-                self.assertIn(expected_msg, res.stdout)
-                self.assertIn("firstboot-error", res.stdout)
-                self.assertFalse(os.path.exists(os.path.join(box_dir, ".bbconfig")),
-                                 ".bbconfig must not be touched after a failed config write")
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertNotIn("pw'test", res.stdout + res.stderr)
+                conf = os.path.join(d, "bluebubbles.yml")
+                with open(conf) as f:
+                    self.assertEqual(dict(line.rstrip("\n").split(": ", 1) for line in f), expected)
+                self.assertEqual(os.stat(conf).st_mode & 0o777, 0o600)
 
     def test_vm_compact_restores_service_on_failure_and_cleans_temp_image(self):
         """If qemu-img convert or check fails during compact, the stopped service must be restarted."""
@@ -828,10 +823,11 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                         "  echo 'System Integrity Protection status: disabled.'\n"
                         "  exit 0\n"
                         "fi\n"
-                        "if [[ \"$payload\" == *sqlite3* ]]; then\n"
-                        "  [[ \"$stdin_data\" == *'set -euo pipefail'* ]] || { echo 'missing set -e in heredoc' >&2; exit 9; }\n"
+                        "if [[ \"$payload\" == *enable_private_api* ]]; then\n"
+                        "  [[ \"$stdin_data\" == *'set -eu'* ]] || { echo 'missing set -e in heredoc' >&2; exit 9; }\n"
                         "  if [[ \"${MOCK_SSH_FAIL:-0}\" == 1 ]]; then exit 1; fi\n"
                         "  printf '%s\\n' \"${POST_RESTART_MODE:?}\" > \"${BB_MODE_FILE:?}\"\n"
+                        "  exit 10\n"
                         "fi\n"
                         "exit 0\n"
                     )
@@ -886,8 +882,8 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                 srv.shutdown()
                 srv.server_close()
 
-    def test_sync_guest_server_address_waits_for_bb_and_verifies_live_url(self):
-        """sync_guest_server_address must wait for BlueBubbles boot before SSH and verify server/info."""
+    def test_sync_guest_server_address_waits_for_bb_and_edits_guest_config(self):
+        """sync_guest_server_address must wait for BlueBubbles before SSH and keep the other settings."""
         with tempfile.TemporaryDirectory() as d:
             state_dir = os.path.join(d, "state")
             vmd = os.path.join(state_dir, "vm")
@@ -902,7 +898,9 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
             with open(os.path.join(secrets, "guest_ssh_ed25519"), "w", encoding="utf-8") as f:
                 f.write("dummy-key\n")
 
-            live_addr_file = os.path.join(d, "live-addr")
+            guest_home = os.path.join(d, "guest")
+            os.makedirs(guest_home)
+            guest_conf = os.path.join(guest_home, "bluebubbles.yml")
             event_log = os.path.join(d, "events.log")
             box_conf = os.path.join(d, "box.conf")
             ping_state = {"fail_left": 0}
@@ -933,13 +931,6 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                             with open(event_log, "a", encoding="utf-8") as f:
                                 f.write("ping:200\n")
                         self._send(200, {"status": 200, "message": "Success", "data": "pong"})
-                        return
-                    if path == "/api/v1/server/info":
-                        addr = open(live_addr_file, encoding="utf-8").read().strip()
-                        data = {"server_version": "1.9.12"}
-                        if addr != "__OMIT__":
-                            data["server_address"] = addr
-                        self._send(200, {"status": 200, "message": "Success", "data": data})
                         return
                     self._send(404, {"status": 404})
 
@@ -978,14 +969,14 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                         "set -euo pipefail\n"
                         "last=\"${!#}\"\n"
                         "printf 'ssh:%s\\n' \"$last\" >> \"${EVENT_LOG:?}\"\n"
-                        "if [[ \"$last\" == true ]]; then exit 0; fi\n"
-                        "cat >/dev/null\n"
-                        "if [[ -n \"${POST_UPDATE_ADDR:-}\" ]]; then\n"
-                        "  printf '%s\\n' \"$POST_UPDATE_ADDR\" > \"${LIVE_ADDR_FILE:?}\"\n"
-                        "fi\n"
-                        "exit 10\n"
+                        "HOME=\"${GUEST_HOME:?}\" bash -c \"$last\"\n"
                     )
                 os.chmod(ssh_stub, 0o755)
+
+                launchctl_stub = os.path.join(mock_bin, "launchctl")
+                with open(launchctl_stub, "w", encoding="utf-8") as f:
+                    f.write("#!/usr/bin/env bash\nprintf 'launchctl:%s\\n' \"$1\" >> \"${EVENT_LOG:?}\"\n")
+                os.chmod(launchctl_stub, 0o755)
 
                 base_env = {
                     k: v for k, v in os.environ.items()
@@ -996,39 +987,39 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                     "BOX_CONF": box_conf,
                     "STATE_DIR": state_dir,
                     "EVENT_LOG": event_log,
-                    "LIVE_ADDR_FILE": live_addr_file,
+                    "GUEST_HOME": guest_home,
                 })
 
-                def run_sync(fail_pings, init_addr, post_addr):
+                def run_sync(fail_pings):
                     with lock:
                         ping_state["fail_left"] = fail_pings
                     open(event_log, "w", encoding="utf-8").close()
-                    with open(live_addr_file, "w", encoding="utf-8") as f:
-                        f.write(init_addr + "\n")
-                    return subprocess.run(
+                    res = subprocess.run(
                         ["bash", "-c", 'set -euo pipefail; . ./lib/common.sh; sync_guest_server_address 10'],
-                        cwd=REPO,
-                        env={**base_env, "POST_UPDATE_ADDR": post_addr},
-                        capture_output=True,
-                        text=True,
+                        cwd=REPO, env=base_env, capture_output=True, text=True,
                     )
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    with open(event_log, encoding="utf-8") as f:
+                        return f.read().splitlines()
 
-                # Waits for BlueBubbles ping before touching SSH, then verifies updated server_address.
-                r_ok = run_sync(2, "http://127.0.0.1:1234", target_url)
-                self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
-                events = open(event_log, encoding="utf-8").read().splitlines()
+                address_key = "app.bluebubbles.proxy.dynamic-dns.address"
+                with open(guest_conf, "w", encoding="utf-8") as f:
+                    f.write(f"password: test-pw\n{address_key}: https://old.example\n")
+                events = run_sync(2)
                 first_ssh = next(i for i, e in enumerate(events) if e.startswith("ssh:"))
                 self.assertEqual(events[:3], ["ping:503", "ping:503", "ping:200"])
                 self.assertGreater(first_ssh, 2)
+                self.assertEqual(events.count("launchctl:kickstart"), 1)
+                with open(guest_conf, encoding="utf-8") as f:
+                    self.assertEqual(sorted(f.read().splitlines()), sorted([
+                        "password: test-pw",
+                        "connection_method: app.bluebubbles.proxy.dynamic-dns",
+                        f"{address_key}: {target_url}",
+                    ]))
+                self.assertEqual(os.stat(guest_conf).st_mode & 0o777, 0o600)
 
-                # Fails if BlueBubbles keeps reporting the stale server_address after restart.
-                r_stale = run_sync(0, "http://127.0.0.1:1234", "http://127.0.0.1:1234")
-                self.assertNotEqual(r_stale.returncode, 0, r_stale.stdout + r_stale.stderr)
-                self.assertIn("http://127.0.0.1:1234", r_stale.stderr)
-
-                # Succeeds when server/info omits server_address.
-                r_omit = run_sync(0, "__OMIT__", "__OMIT__")
-                self.assertEqual(r_omit.returncode, 0, r_omit.stdout + r_omit.stderr)
+                # An unchanged address must not restart BlueBubbles.
+                self.assertNotIn("launchctl:kickstart", run_sync(0))
             finally:
                 dummy_vm.terminate()
                 dummy_vm.wait(timeout=3)

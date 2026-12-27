@@ -163,7 +163,7 @@ r system-configured
 
 # --- first-boot payload
 L="$DATA/Library/imessage-box"
-rm -f "$L/.loginreboots"
+rm -f "$L/.loginreboots" "$L/.agentreboot"
 mkdir -p "$L" "$DATA/Library/LaunchDaemons"
 get firstboot.sh "$L/firstboot.sh"
 cp "$TMPD/box.env" "$L/box.env"

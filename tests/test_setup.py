@@ -117,6 +117,9 @@ def make_env(root, *, cpuinfo=None, kvm_dev=True, qemu_ok=True, extra_bins=None,
         "VNC_PORT": "5988",
         "SSH_PORT": "19222",
         "PROV_PORT": "19767",
+        "BB_URL": "https://example.test/BlueBubbles.zip",
+        "BB_VERSION": "2.0.0",
+        "BB_SHA256": "0" * 64,
     }
     return env, conf, state, cache, bin_dir
 
@@ -318,7 +321,7 @@ class TestSetup(unittest.TestCase):
                 f.write('VM_NAME="$TEST_VM_NAME"\nGUEST_USER="$TEST_GUEST_USER"\n')
                 f.write('GUEST_FULLNAME="$TEST_GUEST_FULLNAME"\nGUEST_TZ="$TEST_GUEST_TZ"\n')
                 f.write("TRIM_GUEST=1\nPRIVATE_API=1\n")
-                f.write('server_url() { printf \'%s\' "$TEST_SERVER_URL"; }\n')
+                f.write('SERVER_URL="$TEST_SERVER_URL"\nBEHIND_PROXY=0\n')
                 f.write(m.group(0))
                 f.write("\nwrite_serve 0\n")
             env = {

@@ -289,7 +289,7 @@ resolve_pins() {
 import re, sys
 text = sys.argv[1]
 def find(name):
-    m = re.search(rf'^{name}="\$\{{{name}:-([^}}]+)\}}"', text, re.M)
+    m = re.search(rf'^{name}="\$\{{{name}:-([^}}]*)\}}"', text, re.M)
     if m:
         return m.group(1)
     m = re.search(rf'^{name}=["\']?([^"\'\s#]+)["\']?', text, re.M)
@@ -300,7 +300,6 @@ PY
 )"
   def_ver="$(printf '%s\n' "$parsed" | sed -n '1p')"
   def_sha="$(printf '%s\n' "$parsed" | sed -n '2p' | tr 'A-F' 'a-f')"
-  [[ -n "$def_ver" && -n "$def_sha" ]] || die "could not parse pinned BB_VERSION/BB_SHA256 from lib/common.sh"
 
   # Match lib/common.sh precedence: env sets initial value, BOX_CONF overrides if present, else defaults.
   local conf_vals
@@ -320,6 +319,7 @@ PY
   [[ -n "$eff_ver" ]] || eff_ver="$def_ver"
   [[ -n "$eff_sha" ]] || eff_sha="$def_sha"
 
+  [[ -n "$eff_ver" && -n "$eff_sha" ]] || die "set BB_VERSION and BB_SHA256 in $BOX_CONF"
   [[ "$eff_ver" =~ ^[0-9]+(\.[0-9]+)*([._-][0-9A-Za-z.-]+)?$ ]] \
     || die "invalid BB_VERSION '$eff_ver'"
   [[ "$eff_sha" =~ ^[0-9a-f]{64}$ ]] \
@@ -330,7 +330,7 @@ PY
 
   TARGET_BB_VERSION="$eff_ver"
   TARGET_BB_SHA256="$eff_sha"
-  TARGET_BB_ZIP="${eff_zip:-$CACHE_DIR/BlueBubbles-$eff_ver-mac.zip}"
+  TARGET_BB_ZIP="${eff_zip:-$CACHE_DIR/BlueBubbles-$eff_ver.zip}"
 }
 
 compare_versions() {
@@ -521,14 +521,15 @@ fetch_bb_zip() {
     return 0
   fi
   mkdir -p "$(dirname "$out")"
-  url="https://github.com/BlueBubblesApp/bluebubbles-server/releases/download/v${ver}/BlueBubbles-${ver}-mac.zip"
-  log "downloading BlueBubbles $ver from $url"
+  url="$BB_URL"
+  [[ -n "$url" ]] || { warn "set BB_URL to the BlueBubbles $ver build"; return 1; }
+  log "downloading BlueBubbles $ver"
   tmp="$(umask 077; mktemp "$(dirname "$out")/.BlueBubbles-${ver}.XXXXXX.part")"
   ACTIVE_TMP_PART="$tmp"
   if ! run_interruptible curl -fL --retry 3 -o "$tmp" "$url" 9>&-; then
     rm -f "$tmp"
     ACTIVE_TMP_PART=""
-    warn "failed to download BlueBubbles $ver from $url"
+    warn "failed to download BlueBubbles $ver from BB_URL"
     return 1
   fi
   if ! sha256_matches "$tmp" "$sha"; then
@@ -666,7 +667,7 @@ cmd_check() {
         || die "cached BlueBubbles archive failed compatibility check"
       printf 'archive      cached (%s)\n' "$TARGET_BB_ZIP"
     else
-      printf 'archive      will download BlueBubbles-%s-mac.zip on update\n' "$TARGET_BB_VERSION"
+      printf 'archive      will download BlueBubbles %s on update\n' "$TARGET_BB_VERSION"
     fi
     ok "dry check passed (guest checks skipped while VM is stopped); nothing was modified"
     return 0
@@ -710,7 +711,7 @@ cmd_check() {
       || die "cached BlueBubbles archive failed compatibility check"
     printf 'archive      cached and compatible (%s)\n' "$TARGET_BB_ZIP"
   else
-    printf 'archive      will download BlueBubbles-%s-mac.zip on update\n' "$TARGET_BB_VERSION"
+    printf 'archive      will download BlueBubbles %s on update\n' "$TARGET_BB_VERSION"
   fi
 
   if read_api_info; then

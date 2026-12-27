@@ -45,7 +45,7 @@ class Fix:
         self.origin, self.work, self.cache = (self.tmp / n for n in ("origin.git", "repo", "cache"))
         self.state = self.tmp / "state"
         self.g_home, self.g_app = self.tmp / "guest/Users/imsg", self.tmp / "guest/Applications/BlueBubbles.app"
-        self.g_db = self.g_home / "Library/Application Support/bluebubbles-server/config.db"
+        self.g_db = self.g_home / "Library/Application Support/bluebubbles-server/app.db"
         self.hbin, self.gbin = self.tmp / "hbin", self.tmp / "gbin"
         for src, dst in ((tpl / "origin.git", self.origin), (tpl / "repo", self.work), (tpl / "cache", self.cache)):
             shutil.copytree(src, dst)
@@ -135,7 +135,7 @@ class TestUpdate(unittest.TestCase):
         for args in (("init", "-b", "master"), ("config", "user.email", "t@e"), ("config", "user.name", "T"),
                      ("remote", "add", "origin", str(origin))):
             git(work, *args)
-        set_pin(work / "lib/common.sh", "1.9.12", bb_zip(cache / "BlueBubbles-1.9.12-mac.zip", "1.9.12"))
+        set_pin(work / "lib/common.sh", "1.9.12", bb_zip(cache / "BlueBubbles-1.9.12.zip", "1.9.12"))
         for args in (("add", "."), ("commit", "-m", "init"), ("push", "-u", "origin", "master")):
             git(work, *args)
         cls._c1 = git(work, "rev-parse", "HEAD")
@@ -156,7 +156,7 @@ class TestUpdate(unittest.TestCase):
         with open(f.state / "install.lock", "w", encoding="utf-8") as lk:
             fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(f.run("--check").returncode, 0); self.assertNotEqual(f.run().returncode, 0)
-        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13-mac.zip", "1.9.13"))
+        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13.zip", "1.9.13"))
         chk = f.run("--check")
         self.assertEqual((chk.returncode, f.head(), f.gver()), (0, f.c1, "1.9.12")); self.assertNotIn(SECRET_PW, chk.stdout + chk.stderr)
         upd = f.run()
@@ -166,9 +166,9 @@ class TestUpdate(unittest.TestCase):
 
     def test_auto_undo_os_compat_and_nondestructive_rollback(self):
         f = Fix(self)
-        f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14-mac.zip", "1.9.14", min_os="14.0"))
+        f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14.zip", "1.9.14", min_os="14.0"))
         self.assertNotEqual(f.run().returncode, 0); self.assertEqual((f.head(), f.gver()), (f.c1, "1.9.12"))
-        c3 = f.push_pin("1.9.15", bb_zip(f.cache / "BlueBubbles-1.9.15-mac.zip", "1.9.15"))
+        c3 = f.push_pin("1.9.15", bb_zip(f.cache / "BlueBubbles-1.9.15.zip", "1.9.15"))
         self.assertNotEqual(f.run(env={"TEST_FAIL_VER": "1.9.15"}).returncode, 0)
         self.assertEqual((f.head(), f.gver(), db_value(f.g_db)), (f.c1, "1.9.12", "imsg-ok"))
         self.assertEqual((f.run().returncode, f.head()), (0, c3))
@@ -197,7 +197,7 @@ esac
         # --check must reject non-x86_64 consistently with apply.
         self.assertNotEqual(f.run("--check", env={"GUEST_FAKE_ARCH": "arm64"}).returncode, 0)
 
-        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13-mac.zip", "1.9.13"))
+        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13.zip", "1.9.13"))
 
         # SIGTERM during SSH upload cleans stage, kills the whole ssh process group, and rolls back host git.
         upload_fifo = f.tmp / "upload.fifo"
@@ -275,7 +275,7 @@ if [[ "$1" == {str(f.g_app)!r} && "$2" == {str(f.g_app)!r}.prev.* ]]; then
 fi
 exec /usr/bin/mv "$@"
 ''')
-        zip_path = f.cache / "BlueBubbles-1.9.13-mac.zip"
+        zip_path = f.cache / "BlueBubbles-1.9.13.zip"
         sha = bb_zip(zip_path, "1.9.13")
         stage = g_upd / "stage.interrupt"
         stage.mkdir(parents=True, exist_ok=True)
@@ -301,15 +301,15 @@ exec /usr/bin/mv "$@"
         wexec(f.gbin / "open", f'#!/bin/sh\necho up > {str(app_state)!r}\n')
         wexec(f.gbin / "sqlite3", '#!/usr/bin/env bash\n[ "${INJECT_FAIL:-}" = sqlite3_backup ] && exit 1\nexec /usr/bin/sqlite3 "$@"\n')
         wexec(f.gbin / "cp", '''#!/usr/bin/env bash
-if [[ "${INJECT_FAIL:-}" == "cp_db_restore" && "$*" == *"config.db"* ]]; then
+if [[ "${INJECT_FAIL:-}" == "cp_db_restore" && "$*" == *"app.db"* ]]; then
   printf 'CORRUPT' > "${@: -1}" 2>/dev/null || true
   exit 1
 fi
 exec /usr/bin/cp "$@"
 ''')
-        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13-mac.zip", "1.9.13"))
+        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13.zip", "1.9.13"))
         self.assertEqual(f.run().returncode, 0)
-        c3 = f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14-mac.zip", "1.9.14"))
+        c3 = f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14.zip", "1.9.14"))
         # Mid-apply DB backup failure restores previous app, keeps it running, preserves prior backup, and allows retry.
         self.assertNotEqual(f.run(env={"INJECT_FAIL": "sqlite3_backup"}).returncode, 0)
         self.assertEqual((f.head(), f.gver()), (c2, "1.9.13"))
@@ -329,7 +329,7 @@ exec /usr/bin/cp "$@"
             db.execute("PRAGMA wal_autocheckpoint=0")
             db.execute("UPDATE settings SET value='live-wal'")
             db.commit()
-        self.assertTrue((f.g_db.parent / "config.db-wal").exists())
+        self.assertTrue((f.g_db.parent / "app.db-wal").exists())
         self.assertNotEqual(f.run("--rollback", env={"INJECT_FAIL": "cp_db_restore"}).returncode, 0)
         self.assertEqual((f.head(), f.gver(), db_value(f.g_db)), (c3, "1.9.14", "live-wal"))
         self.assertTrue((g_upd / "backup/BlueBubbles.app/Contents/Info.plist").exists())
@@ -345,7 +345,6 @@ exec /usr/bin/cp "$@"
         old_req = f'identifier "{bid}" and certificate leaf = H"{"a" * 40}"'
         new_req = f'identifier "{bid}" and certificate leaf = H"{"b" * 40}"'
         msg_req = 'identifier "com.apple.MobileSMS" and anchor apple'
-        se_req = 'identifier "com.apple.systemevents" and anchor apple'
 
         pw_file = f.state / "secrets/mac-user-password"
         pw_file.write_text("TEST_MAC_PW\n", encoding="utf-8")
@@ -437,8 +436,6 @@ import os, plistlib, sys
 target = sys.argv[-1].rstrip("/")
 if target.endswith("Messages.app"):
     print({f"designated => {msg_req}"!r}); sys.exit(0)
-if target.endswith("System Events.app"):
-    print({f"designated => {se_req}"!r}); sys.exit(0)
 pl_path = os.path.join(target, "Contents", "Info.plist")
 if not os.path.isfile(pl_path):
     sys.exit(1)
@@ -475,11 +472,9 @@ open(out_path, "wb").write(req.encode("utf-8"))
         );
         """
         for db_path, rows in (
-            (sys_tcc, [("kTCCServiceSystemPolicyAllFiles", None, "UNUSED", None),
-                       ("kTCCServiceAccessibility", None, "UNUSED", None)]),
+            (sys_tcc, [("kTCCServiceSystemPolicyAllFiles", None, "UNUSED", None)]),
             (usr_tcc, [("kTCCServiceAddressBook", None, "UNUSED", None),
-                       ("kTCCServiceAppleEvents", 0, "com.apple.MobileSMS", msg_req.encode()),
-                       ("kTCCServiceAppleEvents", 0, "com.apple.systemevents", se_req.encode())]),
+                       ("kTCCServiceAppleEvents", 0, "com.apple.MobileSMS", msg_req.encode())]),
         ):
             db_path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(str(db_path))) as db:
@@ -491,7 +486,7 @@ open(out_path, "wb").write(req.encode("utf-8"))
                     )
                 db.commit()
 
-        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13-mac.zip", "1.9.13"))
+        c2 = f.push_pin("1.9.13", bb_zip(f.cache / "BlueBubbles-1.9.13.zip", "1.9.13"))
 
         # Signal interrupt during apply with probe SSH error and empty output still rolls back host.
         for mode in ("ssh_error", "empty"):
@@ -542,15 +537,14 @@ open(out_path, "wb").write(req.encode("utf-8"))
         })
         self.assertNotEqual(res.returncode, 0)
         self.assertEqual((f.head(), f.gver()), (f.c1, "1.9.12"))
-        for svc in ("kTCCServiceSystemPolicyAllFiles", "kTCCServiceAccessibility"):
-            with closing(sqlite3.connect(str(sys_tcc))) as db:
-                row = db.execute(
-                    "SELECT auth_value, csreq FROM access WHERE service=? AND client=? AND indirect_object_identifier='UNUSED'",
-                    (svc, bid),
-                ).fetchone()
-            self.assertEqual(row, (2, old_req.encode()), f"partial revert {svc}")
+        with closing(sqlite3.connect(str(sys_tcc))) as db:
+            row = db.execute(
+                "SELECT auth_value, csreq FROM access WHERE service=? AND client=? AND indirect_object_identifier='UNUSED'",
+                ("kTCCServiceSystemPolicyAllFiles", bid),
+            ).fetchone()
+        self.assertEqual(row, (2, old_req.encode()), "partial revert")
 
-        # Changed csreq with SIP off refreshes all 5 TCC grants on apply (falling back to sudo for usr TCC).
+        # Changed csreq with SIP off refreshes every TCC grant on apply (falling back to sudo for usr TCC).
         tcc_env = {"FAKE_CSREQ_CHANGE": "1", "GUEST_SYS_TCC_DB": str(sys_tcc)}
         if os.geteuid() != 0:
             tcc_env["FAKE_USR_TCC_NEEDS_SUDO"] = "1"
@@ -559,10 +553,8 @@ open(out_path, "wb").write(req.encode("utf-8"))
         self.assertEqual((res.returncode, f.head(), f.gver()), (0, c2, "1.9.13"), res.stdout + res.stderr)
         checks = [
             (sys_tcc, "kTCCServiceSystemPolicyAllFiles", "UNUSED"),
-            (sys_tcc, "kTCCServiceAccessibility", "UNUSED"),
             (usr_tcc, "kTCCServiceAddressBook", "UNUSED"),
             (usr_tcc, "kTCCServiceAppleEvents", "com.apple.MobileSMS"),
-            (usr_tcc, "kTCCServiceAppleEvents", "com.apple.systemevents"),
         ]
         for db_path, svc, iid in checks:
             with closing(sqlite3.connect(str(db_path))) as db:
@@ -573,7 +565,7 @@ open(out_path, "wb").write(req.encode("utf-8"))
             self.assertEqual(row, (2, new_req.encode()), f"{svc}/{iid}")
 
         # Backup rotation failure preserves prior app, host commit, and prior backup cleanly.
-        f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14-mac.zip", "1.9.14"))
+        f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14.zip", "1.9.14"))
         mv_flag = f.tmp / "fail-backup-mv.flag"
         mv_flag.write_text("1\n", encoding="utf-8")
         res = f.run(env={"FAIL_BACKUP_MV_FLAG": str(mv_flag), "GUEST_SYS_TCC_DB": str(sys_tcc)})
@@ -596,7 +588,7 @@ open(out_path, "wb").write(req.encode("utf-8"))
 
     def test_stopped_vm_and_guest_only_modes(self):
         f = Fix(self)
-        sha13 = bb_zip(f.cache / "BlueBubbles-1.9.13-mac.zip", "1.9.13")
+        sha13 = bb_zip(f.cache / "BlueBubbles-1.9.13.zip", "1.9.13")
         c2 = f.push_pin("1.9.13", sha13)
 
         # Stopped VM: --check reports host update and skips guest checks; apply still requires a running VM.
@@ -615,7 +607,7 @@ open(out_path, "wb").write(req.encode("utf-8"))
         git(f.work, "commit", "-qam", "release v1.0.0")
         git(f.work, "tag", "v1.0.0")
         tag_sha = f.head()
-        f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14-mac.zip", "1.9.14"))
+        f.push_pin("1.9.14", bb_zip(f.cache / "BlueBubbles-1.9.14.zip", "1.9.14"))
         git(f.work, "checkout", "-q", "v1.0.0")
         chk = f.run("--check")
         self.assertEqual((chk.returncode, f.gver()), (0, "1.9.12"), chk.stdout + chk.stderr)
