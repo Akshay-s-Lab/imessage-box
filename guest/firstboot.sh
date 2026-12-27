@@ -118,6 +118,8 @@ if [ "${TRIM_GUEST:-1}" = 1 ]; then
   au defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool false
   au defaults write NSGlobalDomain NSWindowResizeTime -float 0.001
   au defaults write com.apple.dock launchanim -bool false
+  au defaults write com.apple.dock mineffect -string scale
+  au defaults write com.apple.WindowManager StandardHideWidgets -bool true
   au defaults write com.apple.dock expose-animation-duration -float 0
   au defaults write com.apple.finder DisableAllAnimations -bool true
   au defaults write com.apple.desktopservices DSDontWriteNetworkStores -bool true
