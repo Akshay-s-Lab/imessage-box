@@ -131,7 +131,7 @@ if [ "${TRIM_GUEST:-1}" = 1 ]; then
     com.apple.knowledge-agent com.apple.biomeagent com.apple.ContextStoreAgent \
     com.apple.AirPlayUIAgent com.apple.gamed com.apple.homed \
     com.apple.newsd com.apple.tipsd com.apple.FollowUpUI com.apple.proactived \
-    com.apple.routined com.apple.screensharing.agent; do
+    com.apple.routined com.apple.screensharing.agent com.apple.siriactionsd; do
     launchctl disable "gui/$UID_N/$svc" >/dev/null 2>&1 || true
     launchctl kill SIGTERM "gui/$UID_N/$svc" >/dev/null 2>&1 || true
   done
@@ -139,7 +139,7 @@ if [ "${TRIM_GUEST:-1}" = 1 ]; then
     com.apple.analyticsd com.apple.osanalytics.osanalyticshelper com.apple.SubmitDiagInfo \
     com.apple.bluetoothd com.apple.locationd com.apple.backupd com.apple.backupd-helper \
     com.apple.AirPlayXPCHelper com.apple.audio.coreaudiod \
-    com.apple.triald.system com.apple.biomed; do
+    com.apple.triald.system com.apple.biomed com.apple.PerfPowerServices; do
     launchctl disable "system/$svc" >/dev/null 2>&1 || true
     launchctl kill SIGTERM "system/$svc" >/dev/null 2>&1 || true
   done
