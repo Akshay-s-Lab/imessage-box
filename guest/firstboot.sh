@@ -10,6 +10,16 @@ B="${REPORT_URL:-}"
 r() { [ -n "$B" ] || return 0; curl -fsS -m 10 -G "$B/report" --data-urlencode "s=$1" --data-urlencode "m=${2:-}" >/dev/null 2>&1 || true; }
 log() { echo "$(date '+%F %T') $*"; }
 step() { log "$1 ${2:-}"; r "$1" "${2:-}"; }
+# macOS lists only one spelling of a renamed zone (Asia/Calcutta, not Asia/Kolkata).
+macos_timezone() {
+  local zones=/usr/share/zoneinfo listed zone
+  listed=$(systemsetup -listtimezones 2>/dev/null | sed -n 's/^ \{1,\}\([^ ]*\) *$/\1/p')
+  if printf '%s\n' "$listed" | grep -Fxq -- "$1"; then echo "$1"; return 0; fi
+  for zone in $listed; do
+    cmp -s "$zones/$1" "$zones/$zone" && { echo "$zone"; return 0; }
+  done
+  return 1
+}
 
 if [ -f "$L/.done" ]; then
   if [ -n "$B" ]; then
@@ -28,7 +38,10 @@ step firstboot-start "macOS $(sw_vers -productVersion) $(csrutil status 2>/dev/n
 
 # --- system settings
 scutil --set ComputerName "$VM_NAME"; scutil --set LocalHostName "$VM_NAME"; scutil --set HostName "$VM_NAME"
-[ -n "$GUEST_TZ" ] && systemsetup -settimezone "$GUEST_TZ" >/dev/null 2>&1
+if [ -n "$GUEST_TZ" ]; then
+  tz=$(macos_timezone "$GUEST_TZ") && systemsetup -settimezone "$tz" >/dev/null 2>&1
+  step timezone "$(systemsetup -gettimezone 2>/dev/null) (wanted $GUEST_TZ)"
+fi
 pmset -a sleep 0 displaysleep 0 disksleep 0 powernap 0 womp 1 autorestart 1
 systemsetup -setcomputersleep Never >/dev/null 2>&1
 systemsetup -setdisplaysleep Never >/dev/null 2>&1
