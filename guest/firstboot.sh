@@ -101,6 +101,9 @@ sleep 3
 pkill -f KeyboardSetupAssistant 2>/dev/null
 au defaults -currentHost write com.apple.screensaver idleTime -int 0
 au defaults write com.apple.screensaver askForPassword -int 0
+# An app reopened after a restart runs outside its launch agent, so nothing restarts it after a crash.
+au defaults write com.apple.loginwindow TALLogoutSavesState -bool false
+au defaults write com.apple.loginwindow LoginwindowLaunchesRelaunchApps -bool false
 
 # --- trim non-iMessage macOS background bloat (CPU, RAM and disk savings).
 # Never touches imagent, imtransferagent, identityservicesd, apsd, cloudd, accountsd,
