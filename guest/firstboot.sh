@@ -276,10 +276,11 @@ if [ "$bb" != up ]; then
   exit 1
 fi
 
-# macOS cannot start a newly registered launch agent before the next boot.
+# macOS starts a new launch agent only after a reboot, and rebooting mid-registration starts it over.
 agent() { launchctl print "gui/$UID_N/com.BlueBubbles.BlueBubbles-Server.agent" 2>/dev/null; }
 supervised() { [ "$(agent | awk '$1 == "pid" { print $3; exit }')" = "$(pgrep -x BlueBubbles)" ]; }
-for _ in $(seq 1 300); do agent >/dev/null && break; sleep 2; done
+registered() { grep -q 'Registered to launch at login' "$HOME_D/Library/Logs/bluebubbles-server/main.log" 2>/dev/null; }
+for _ in $(seq 1 450); do { registered || supervised; } && break; sleep 2; done
 sleep 10
 if ! supervised; then
   if [ ! -f "$L/.agentreboot" ]; then

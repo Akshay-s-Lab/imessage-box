@@ -243,7 +243,7 @@ if port_free 192.0.2.42 1234 100.64.0.1; then exit 1; fi
                     with open(harness, "w") as f:
                         f.write(header_block)
                         f.write(curl_mock)
-                        f.write("au() { :; }\npgrep() { [ \"$1\" = -x ] && echo 77; }\nsleep() { :; }\nUID_N=501\n")
+                        f.write("au() { :; }\npgrep() { [ \"$1\" = -x ] && echo 77; }\nsleep() { :; }\nUID_N=501\nHOME_D=/nonexistent\n")
                         f.write("launchctl() { echo \"pid = $AGENT_PID\"; }\nshutdown() { echo rebooting; }\n")
                         f.write(f'APP="/Applications/BlueBubbles.app"\nPWFILE="{pwfile}"\n')
                         f.write(tail_block)
