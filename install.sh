@@ -775,8 +775,9 @@ recovery_run() { # SCRIPT START_EVENT
     boxctl key "$QMP_TOOL" esc
     sleep 1
     boxctl key "$QMP_TOOL" shift-meta-t
-    sleep 5
-    boxctl type "$QMP_TOOL" "B=$GURL; curl -fsSo /tmp/s \$B/f/$script && bash /tmp/s \$B"
+    # A slow host drops keys typed before Terminal is ready: wait longer each time, lead with spaces.
+    sleep $((5 * attempt))
+    boxctl type "$QMP_TOOL" "        B=$GURL; curl -fsSo /tmp/s \$B/f/$script && bash /tmp/s \$B"
     boxctl key "$QMP_TOOL" ret
     if wait_event "$event" 90 "$from"; then ok "Recovery Terminal is running $script"; return 0; fi
     shot "recovery-$attempt-after"
