@@ -101,7 +101,7 @@ class TestBoxctlUnit(unittest.TestCase):
             self.assertTrue(out["Kernel"]["Add"][0]["Enabled"])
             self.assertEqual(out["NVRAM"]["Add"][boxctl.NV_APPLE]["csr-active-config"], bytes.fromhex("EF0F0000"))
             self.assertEqual(out["Misc"]["Security"]["ScanPolicy"], boxctl.SCAN["run"])
-            self.assertFalse(out["Misc"]["Boot"]["ShowPicker"])
+            self.assertTrue(out["Booter"]["Quirks"]["ProvideCustomSlide"])
 
             boxctl.opencore(src, dst, "recovery", sec, "on")
             with open(dst, "rb") as f:

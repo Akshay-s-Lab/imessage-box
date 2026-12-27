@@ -411,8 +411,10 @@ def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=F
     dl = nv["Delete"].setdefault(NV_APPLE, [])
     if "csr-active-config" not in dl:
         dl.append("csr-active-config")
-    # Any stray pointer or key event cancels the picker's countdown and leaves the VM waiting there.
-    d["Misc"]["Boot"]["ShowPicker"] = False
+    # OVMF holds memory that the lowest KASLR slides need; boot.efi aborts when it draws one of them.
+    d.setdefault("Booter", {}).setdefault("Quirks", {})["ProvideCustomSlide"] = True
+    d["Misc"]["Boot"]["ShowPicker"] = True
+    d["Misc"]["Boot"]["Timeout"] = 3
     d["Misc"]["Boot"]["HideAuxiliary"] = True
     d["Misc"]["Security"]["ScanPolicy"] = SCAN[mode]
     old = os.umask(0o077)
