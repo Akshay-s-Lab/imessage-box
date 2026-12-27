@@ -90,9 +90,47 @@ r user-created "$GUEST_USER"
 
 # --- system: skip Setup Assistant, auto-login, ssh, quiet updates, no tunnels
 touch "$DATA/private/var/db/.AppleSetupDone"
+# Sonoma and newer also run a pre-login Setup Assistant (_mbsetupuser: Terms and Conditions,
+# diagnostics, FileVault ...) unless the system-wide Setup Assistant state says it has been seen.
+case "$OSVER" in
+  ""|1[0-3].*) ;;
+  *)
+    # Setup Assistant leaves this cookie when the install first reaches it; while it exists,
+    # loginwindow logs "System requires license: 1" and runs Terms and Conditions before login.
+    rm -f "$DATA/private/var/db/.AppleSetupTermsOfService" "$DATA/private/var/db/.ShowHardwareWarranty"
+    touch "$DATA/private/var/db/.AppleDiagnosticsSetupDone" "$DATA/Library/Receipts/.SetupRegComplete"
+    chown 0:0 "$DATA/private/var/db/.AppleSetupDone" "$DATA/private/var/db/.AppleDiagnosticsSetupDone"
+    chmod 400 "$DATA/private/var/db/.AppleSetupDone" "$DATA/private/var/db/.AppleDiagnosticsSetupDone"
+    SYS_SA="$DATA/Library/Preferences/com.apple.SetupAssistant"
+    for k in DidSeeCloudSetup DidSeeSiriSetup DidSeePrivacy DidSeeScreenTime DidSeeAppearanceSetup \
+      DidSeeAccessibility DidSeeTrueTone DidSeeTouchIDSetup DidSeeActivationLock DidSeeApplePaySetup \
+      DidSeeSyncSetup DidSeeSyncSetup2 DidSeeiCloudLoginForStorageServices DidSeeLockdownMode \
+      DidSeeAvatarSetup DidSeeTermsOfAddress; do
+      defaults write "$SYS_SA" "$k" -bool true
+      defaults write "$SA" "$k" -bool true
+    done
+    for plist in "$SYS_SA" "$SA"; do
+      defaults write "$plist" LastSeenCloudProductVersion "$OSVER"
+      defaults write "$plist" LastSeenDiagnosticsProductVersion "$OSVER"
+      defaults write "$plist" LastSeenAgeRangeSelectionProductVersion "$OSVER"
+      defaults write "$plist" LastPreLoginTasksPerformedVersion "$OSVER"
+      defaults write "$plist" LastSeenBuddyBuildVersion "$OSBUILD"
+      defaults write "$plist" LastPreLoginTasksPerformedBuild "$OSBUILD"
+      defaults write "$plist" selectedFDEEscrowType DeclinedFDE
+    done
+    defaults write "$DATA/Library/Preferences/com.apple.SetupAssistant.managed" SkipSetupItems -array \
+      Accessibility Appearance AppleID Biometric Diagnostics FileVault iCloudDiagnostics iCloudStorage \
+      Intelligence Location Privacy Restore ScreenTime Siri TermsOfAddress TOS UpdateCompleted Wallpaper Welcome
+    chown 0:0 "$SYS_SA.plist" "$DATA/Library/Preferences/com.apple.SetupAssistant.managed.plist"
+    chown "$GUEST_UID:20" "$SA.plist"
+    ;;
+esac
 get kcpassword "$DATA/private/etc/kcpassword"
 chown 0:0 "$DATA/private/etc/kcpassword"; chmod 600 "$DATA/private/etc/kcpassword"
 defaults write "$DATA/Library/Preferences/com.apple.loginwindow" autoLoginUser "$GUEST_USER"
+# The install is powered off at Setup Assistant to boot Recovery; loginwindow records that as
+# lastLoginPanic and then skips auto-login.
+defaults delete "$DATA/Library/Preferences/com.apple.loginwindow" lastLoginPanic 2>/dev/null
 mkdir -p "$DATA/private/var/db/com.apple.xpc.launchd"
 defaults write "$DATA/private/var/db/com.apple.xpc.launchd/disabled" com.openssh.sshd -bool false
 mkdir -p "$DATA/private/etc/sudoers.d"
@@ -125,6 +163,7 @@ r system-configured
 
 # --- first-boot payload
 L="$DATA/Library/imessage-box"
+rm -f "$L/.loginreboots"
 mkdir -p "$L" "$DATA/Library/LaunchDaemons"
 get firstboot.sh "$L/firstboot.sh"
 cp "$TMPD/box.env" "$L/box.env"
