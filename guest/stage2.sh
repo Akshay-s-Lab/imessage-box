@@ -159,6 +159,8 @@ defaults write "$DATA/Library/Preferences/com.apple.CrashReporter" DialogType -s
 defaults write "$DATA/Library/Preferences/com.apple.screensaver" loginWindowIdleTime -int 0
 # QEMU's USB keyboard (vendor 0x0627, product 0x0001) as ANSI, so the Keyboard Setup Assistant stays away.
 defaults write "$DATA/Library/Preferences/com.apple.keyboardtype" keyboardtype -dict-add "1-1575-0" -integer 40
+# defaults creates files only root can read, which hides these settings from the user's session.
+chmod 644 "$DATA"/Library/Preferences/com.apple.{keyboardtype,screensaver,CrashReporter,SetupAssistant,SetupAssistant.managed,TimeMachine}.plist
 r system-configured
 
 # --- first-boot payload
