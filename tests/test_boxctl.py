@@ -149,6 +149,10 @@ class TestBoxctlUnit(unittest.TestCase):
             with open(dst, "rb") as f:
                 args = plistlib.load(f)["NVRAM"]["Add"][boxctl.NV_APPLE]["boot-args"]
             self.assertEqual(args, "keepsyms=1 -no_compat_check")
+            boxctl.main(argv + ["tahoe", "1"])
+            with open(dst, "rb") as f:
+                kexts = [k["BundlePath"] for k in plistlib.load(f)["Kernel"]["Add"]]
+            self.assertEqual(kexts, ["Lilu.kext", "CryptexFixup.kext", "VMHide.kext", "VirtualSMC.kext"])
 
             base["Kernel"]["Add"] = [{"BundlePath": "Lilu.kext", "Enabled": True},
                                      {"BundlePath": "WhateverGreen.kext", "Enabled": True}]

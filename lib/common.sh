@@ -64,6 +64,7 @@ SMBIOS_MODEL="${SMBIOS_MODEL:-iMacPro1,1}"
 BOOT_ARGS="${BOOT_ARGS:-keepsyms=1}"   # OpenCore boot-args; add -no_compat_check for a model Ventura does not support
 CPU_MODEL="${CPU_MODEL:-}"             # QEMU CPU model; default Skylake-Client, or SandyBridge on hosts without AVX2
 CRYPTEXFIXUP="${CRYPTEXFIXUP:-auto}"   # auto loads CryptexFixup on hosts without AVX2; 1 or 0 forces it on or off
+VMHIDE="${VMHIDE:-0}"                  # 1 loads VMHide on Sonoma and newer: kern.hv_vmm_present reads 0 except for updates
 SIP="${SIP:-off}"                    # off lets firstboot grant BlueBubbles its privacy permissions without clicks
 PRIVATE_API="${PRIVATE_API:-1}"      # 1 enables BlueBubbles Private API (tapbacks, typing, edits, unsends; requires SIP=off)
 SNAPSHOT="${SNAPSHOT:-1}"            # keep a clean post-install base image; `./vm.sh reset` returns to it
@@ -79,6 +80,8 @@ OPENCORE_SHA256="${OPENCORE_SHA256:-2011e8b7216ecb2645d97ea710df965947edd406846e
 BB_VERSION="${BB_VERSION:-1.9.12}"
 BB_SHA256="${BB_SHA256:-7078ea4302b4df6ab4b236bdaea84440aabf95b2a07b281919fd0ef8822e958c}"
 CRYPTEXFIXUP_VERSION="${CRYPTEXFIXUP_VERSION:-1.0.5}"
+VMHIDE_VERSION="${VMHIDE_VERSION:-2.0.0}"
+VMHIDE_SHA256="${VMHIDE_SHA256:-31ffb861192eea52ad166fc0629b411ae48d8507c75935ab875bc61aebaa8dbb}"
 LILU_VERSION="${LILU_VERSION:-1.7.2}"
 LILU_SHA256="${LILU_SHA256:-53967d7dcfaab01023a33df2e969a89522f13d6654a6a56ac4711b62dabf3ab8}"
 VIRTUALSMC_VERSION="${VIRTUALSMC_VERSION:-1.3.8}"
@@ -107,6 +110,7 @@ INSTALLER_IMG="$MACOS_DIR/BaseSystem.img"
 BB_ZIP="$CACHE_DIR/BlueBubbles-$BB_VERSION-mac.zip"
 CRYPTEXFIXUP_ZIP="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION-RELEASE.zip"
 CRYPTEXFIXUP_KEXT="$CACHE_DIR/CryptexFixup-$CRYPTEXFIXUP_VERSION/CryptexFixup.kext"
+VMHIDE_KEXT="$CACHE_DIR/VMHide-$VMHIDE_VERSION/VMHide.kext"
 LILU_KEXT="$CACHE_DIR/Lilu-$LILU_VERSION/Lilu.kext"
 VIRTUALSMC_KEXT="$CACHE_DIR/VirtualSMC-$VIRTUALSMC_VERSION/Kexts/VirtualSMC.kext"
 
@@ -125,6 +129,8 @@ run() { if [[ "$DRY_RUN" == 1 ]]; then printf '  [dry-run] %s\n' "$*" >&2; else 
 have() { command -v "$1" >/dev/null 2>&1; }
 
 host_has_avx2() { grep -m1 '^flags' "${CPUINFO_FILE:-${IMESSAGE_BOX_SYSROOT:-}/proc/cpuinfo}" 2>/dev/null | grep -qw avx2; }
+
+use_vmhide() { [[ "$VMHIDE" == 1 ]] && modern_macos; }
 
 use_cryptexfixup() {
   case "$CRYPTEXFIXUP" in

@@ -561,6 +561,20 @@ EOF
     ) &
     pids+=($!)
   fi
+  if use_vmhide; then
+    (
+      fetch "https://github.com/Carnations-Botanica/VMHide/releases/download/$VMHIDE_VERSION/VMHide-$VMHIDE_VERSION-RELEASE.zip" \
+        "$CACHE_DIR/VMHide-$VMHIDE_VERSION-RELEASE.zip" "$VMHIDE_SHA256"
+      if [[ "$DRY_RUN" != 1 ]]; then
+        python3 - "$CACHE_DIR/VMHide-$VMHIDE_VERSION-RELEASE.zip" "$(dirname "$VMHIDE_KEXT")" <<'EOF'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    z.extractall(sys.argv[2], [n for n in z.namelist() if n.startswith("VMHide.kext/")])
+EOF
+      fi
+    ) &
+    pids+=($!)
+  fi
   if use_cryptexfixup; then
     (
       fetch "https://github.com/acidanthera/CryptexFixup/releases/download/$CRYPTEXFIXUP_VERSION/CryptexFixup-$CRYPTEXFIXUP_VERSION-RELEASE.zip" \
@@ -645,7 +659,12 @@ build_vm() {
   qemu-img convert -O raw "$OSXKVM/OpenCore/OpenCore.qcow2" "$raw"
   export MTOOLS_SKIP_CHECK=1
   mdir -i "$raw@@1M" ::/EFI/OC/Kexts/MCEReporterDisabler.kext >/dev/null 2>&1 || warn "OpenCore image layout changed (no MCEReporterDisabler.kext)"
-  local cryptexfixup=0 kext
+  local cryptexfixup=0 vmhide=0 kext
+  if use_vmhide; then
+    vmhide=1
+    mcopy -s -o -i "$raw@@1M" "$VMHIDE_KEXT" ::/EFI/OC/Kexts/
+    mdir -i "$raw@@1M" ::/EFI/OC/Kexts/VMHide.kext/Contents/MacOS/VMHide >/dev/null 2>&1 || die "VMHide.kext did not land in the OpenCore image"
+  fi
   if modern_macos; then
     for kext in "$LILU_KEXT" "$VIRTUALSMC_KEXT"; do
       mdeltree -i "$raw@@1M" "::/EFI/OC/Kexts/$(basename "$kext")"
@@ -662,14 +681,14 @@ build_vm() {
   fi
   for m in install recovery run; do
     plist="$VMD/config-$m.plist"
-    boxctl opencore "$OSXKVM/OpenCore/config.plist" "$plist" "$m" "$SECRETS" "$SIP" "$BOOT_ARGS" "$cryptexfixup" "$MACOS"
+    boxctl opencore "$OSXKVM/OpenCore/config.plist" "$plist" "$m" "$SECRETS" "$SIP" "$BOOT_ARGS" "$cryptexfixup" "$MACOS" "$vmhide"
     mcopy -o -i "$raw@@1M" "$plist" ::/EFI/OC/config.plist
     mcopy -n -i "$raw@@1M" ::/EFI/OC/config.plist - | cmp -s - "$plist" || die "OpenCore config did not land in the image"
     qemu-img convert -c -O qcow2 "$raw" "$VMD/opencore-$m.qcow2"
   done
   rm -f "$raw"
   chmod 600 "$VMD"/opencore-*.qcow2 "$VMD"/config-*.plist
-  ok "OpenCore images: install, recovery, run (SIP $SIP, boot-args $BOOT_ARGS, CryptexFixup $cryptexfixup)"
+  ok "OpenCore images: install, recovery, run (SIP $SIP, boot-args $BOOT_ARGS, CryptexFixup $cryptexfixup, VMHide $vmhide)"
 }
 
 new_disk() {

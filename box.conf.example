@@ -55,6 +55,8 @@ DISK_GB=64            # thin; ~32 GB install peak, settles to ~11 GB zstd base +
 # to SandyBridge; set CPU_MODEL to override the QEMU CPU model (default Skylake-Client).
 #CPU_MODEL=
 #CRYPTEXFIXUP=auto
+# Apple Account sign-in may refuse a VM on Sequoia and newer; 1 loads VMHide, which answers that it is not one.
+#VMHIDE=0
 
 # Guest account and time zone (default: the host's time zone).
 GUEST_USER=imsg

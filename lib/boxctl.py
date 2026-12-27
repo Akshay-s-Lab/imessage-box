@@ -354,22 +354,28 @@ SCAN = {
 NV_APPLE = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 
 
-CRYPTEXFIXUP_KEXT = {
-    "Arch": "x86_64",
-    "BundlePath": "CryptexFixup.kext",
-    "Comment": "Ventura and newer on CPUs without AVX2",
-    "Enabled": True,
-    "ExecutablePath": "Contents/MacOS/CryptexFixup",
-    "MaxKernel": "",
-    "MinKernel": "22.0.0",
-    "PlistPath": "Contents/Info.plist",
-}
+def lilu_plugin(name, comment, min_kernel):
+    return {
+        "Arch": "x86_64",
+        "BundlePath": f"{name}.kext",
+        "Comment": comment,
+        "Enabled": True,
+        "ExecutablePath": f"Contents/MacOS/{name}",
+        "MaxKernel": "",
+        "MinKernel": min_kernel,
+        "PlistPath": "Contents/Info.plist",
+    }
+
+
+CRYPTEXFIXUP_KEXT = lilu_plugin("CryptexFixup", "Ventura and newer on CPUs without AVX2", "22.0.0")
+VMHIDE_KEXT = lilu_plugin("VMHide", "Hide the hypervisor from Apple Account sign-in", "23.0.0")
 
 
 MODERN_MACOS = {"sonoma", "sequoia", "tahoe"}
 
 
-def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=False, macos="ventura"):
+def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=False, macos="ventura",
+             vmhide=False):
     import plistlib
     with open(src, "rb") as f:
         d = plistlib.load(f)
@@ -390,12 +396,14 @@ def opencore(src, dst, mode, secdir, sip, boot_args="keepsyms=1", cryptexfixup=F
         if k.get("BundlePath") == "AppleMCEReporterDisabler.kext":
             k["BundlePath"] = "MCEReporterDisabler.kext"
             k["Enabled"] = True
-    kexts = [k for k in d["Kernel"]["Add"] if k.get("BundlePath") != CRYPTEXFIXUP_KEXT["BundlePath"]]
-    if cryptexfixup:
+    plugins = [k for k, wanted in ((CRYPTEXFIXUP_KEXT, cryptexfixup), (VMHIDE_KEXT, vmhide)) if wanted]
+    ours = {CRYPTEXFIXUP_KEXT["BundlePath"], VMHIDE_KEXT["BundlePath"]}
+    kexts = [k for k in d["Kernel"]["Add"] if k.get("BundlePath") not in ours]
+    if plugins:
         lilu = next((i for i, k in enumerate(kexts) if k.get("BundlePath") == "Lilu.kext"), None)
         if lilu is None:
-            raise SystemExit("CryptexFixup needs Lilu.kext in the OpenCore config")
-        kexts.insert(lilu + 1, dict(CRYPTEXFIXUP_KEXT))
+            raise SystemExit("CryptexFixup and VMHide need Lilu.kext in the OpenCore config")
+        kexts[lilu + 1:lilu + 1] = [dict(k) for k in plugins]
     if macos in MODERN_MACOS:
         for k in kexts:
             if k.get("BundlePath") in ("WhateverGreen.kext", "VirtualSMC.kext"):
@@ -561,7 +569,8 @@ def main(argv):
         opencore(argv[2], argv[3], argv[4], argv[5], argv[6],
                  argv[7] if len(argv) > 7 else "keepsyms=1",
                  len(argv) > 8 and argv[8] == "1",
-                 argv[9] if len(argv) > 9 else "ventura")
+                 argv[9] if len(argv) > 9 else "ventura",
+                 len(argv) > 10 and argv[10] == "1")
     elif a == "smbios":
         smbios(argv[2], argv[3], argv[4])
     elif a == "kcpassword":
